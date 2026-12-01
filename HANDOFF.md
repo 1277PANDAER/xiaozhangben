@@ -609,3 +609,15 @@ create table if not exists public.cat (
 | 崩溃 | — | 无 FATAL |
 
 升级前备份：`cache/scratch/fx8_backup/`（xzb.db + wal + shm + preferences_pb）。真机长按浮层正常（3D 轮播 + 全屏滑动），主页显示本周 ¥226.67（清新皮肤）。
+
+## 37. 2026-11-28 — 源码托管到 GitHub
+
+- 仓库：**https://github.com/1277PANDAER/xiaozhangben**（私有），分支 `main`，首个提交 `2e3be2d`（49 个文件，~550 KB）。
+- 本机 git 身份是仓内配置（非全局）：`1277PANDAER` / `201036121+1277PANDAER@users.noreply.github.com`。
+- `.gitignore` 关键排除项（**别为了图方便放开**）：
+  - `keystore/`、`*.jks`、`*.keystore` — 公开后别人可用同签名覆盖用户的 App
+  - `local.properties`（含本机 SDK 绝对路径）、`xzb-test/fakenotifier/local.properties`
+  - `*.apk`（40 个共 ~1.1 GB）、`build/`、`app/build/`、`.gradle/`、`.kotlin/`
+  - `xzb-test/out/`（QA 截图/录屏，且里面有真实 `xzb.db`）
+- Release `v1.7.0` 已挂 `xiaozhangben-v1.7.0.apk` 附件。
+- 推送必须带代理：`export HTTPS_PROXY=http://127.0.0.1:7897 HTTP_PROXY=http://127.0.0.1:7897`，`gh` 在 `C:\Program Files\GitHub CLI`。

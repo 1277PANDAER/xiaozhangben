@@ -1,43 +1,94 @@
 # 小账本 · Xiaozhangben
 
-一款**纯本地、只记支出**的安卓记账 App。用 Kotlin + Jetpack Compose 写的个人项目，数据全部存在手机本地，不联网、不上传任何账目。
+> 一款**纯本地、只记支出**的安卓记账 App。Kotlin + Jetpack Compose + Room 写的个人项目。
 
-## 功能
+数据全部存在手机本地的 SQLite 里，App 不联网、不上传、不需要账号。
 
-- **记一笔**：数字键盘直接输入金额（元/角/分），支持备注、分类、发生时间
-- **自动抓取**：读取微信 / 支付宝的支付通知，自动生成待确认账单，确认后入账（含去重与补录）
-- **账单管理**：按时间段（本周 / 本月 / 本年 / 自定义）统计，环形图 + 分类明细，金额滚动动画
-- **排序与搜索**：按时间或金额排序；关键字搜索备注与分类
-- **四套皮肤**：默认 / 扁平插画 / 清新 / 复古，长按页面任意处唤出 3D 卡片轮播切换
-- **导入导出**：JSON 备份，可跨设备迁移
+---
 
-## 构建
+## 这是什么
 
-需要 JDK 17 与 Android SDK（compileSdk 35，minSdk 29）。
+一个给自己用的记账工具，核心诉求是**「付完钱不用手动记」**：读取微信 / 支付宝的支付通知，自动生成一笔待确认账单，确认后入账。其余功能围绕「看得清花了多少」展开——分类环形图、时间段统计、金额排序、关键字搜索。
+
+当前版本 **v1.7.0**（versionCode 38）。
+
+## 功能一览
+
+| 模块 | 说明 |
+|---|---|
+| **记一笔** | 数字键盘直接输入金额（元 / 角 / 分），选分类、写备注、改发生时间 |
+| **自动抓取** | 监听支付类通知（微信 / 支付宝），解析金额与商户 → 待确认队列 → 一键入账；含去重指纹与 12 小时补捞 |
+| **待确认** | 有积压时主页右侧出现悬浮按钮（无积压不显示），可逐笔确认或忽略 |
+| **统计** | 本周 / 本月 / 本年 / 自定义区间；环形图 + 分类明细；数字从 0 滚到目标值；左右滑动切区间 |
+| **账单明细** | 按天分组，左滑编辑 / 删除；三横杠菜单按时间或金额排序 |
+| **搜索** | 账单明细标题行的放大镜，自动聚焦键盘，匹配备注与分类名 |
+| **四套皮肤** | 默认 / 扁平插画 / 清新 / 复古；长按页面任意处唤出 3D 卡片轮播，全屏左右滑动切换 |
+| **导入导出** | JSON 备份（分类 + 账单），用于换机迁移 |
+
+## 技术栈
+
+| 项 | 版本 |
+|---|---|
+| Kotlin | 2.0.20 |
+| AGP / Gradle | 8.6.1 / 8.9 |
+| Compose BOM | 2024.09.02（Material 3） |
+| Room | 2.6.1（KSP，schema 导出在 `app/schemas/`） |
+| DataStore Preferences | 1.1.1 |
+| kotlinx-serialization | 1.7.3 |
+| minSdk / targetSdk | 29 / 35 |
+
+## 快速开始
 
 ```bash
-export JAVA_HOME=/path/to/jdk-17
+# 需要 JDK 17 与 Android SDK（compileSdk 35）
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+# 产物 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> 仓库里不含签名密钥与 `local.properties`（本机 SDK 路径），自行构建时请在本地补一个 `local.properties`：
->
-> ```
-> sdk.dir=/path/to/Android/Sdk
-> ```
+更细的环境搭建、真机安装、发版流程见 **[docs/DEVELOPING.md](docs/DEVELOPING.md)**。
 
 ## 目录
 
-| 路径 | 说明 |
+```
+app/src/main/java/com/catjiang/xiaozhangben/
+├── MainActivity.kt          入口：长按唤肤、页面切换、权限状态
+├── XzbApp.kt                Application：数据库与仓库单例
+├── data/Data.kt             Room 实体 / DAO / 迁移 / 设置 / 备份模型
+├── capture/
+│   ├── CaptureService.kt    通知监听前台服务（抓取链路）
+│   ├── Rules.kt             解析规则：标题白名单、金额正则、分类关键词
+│   └── PermGuide.kt         通用权限跳转（自启动候选探测 + 回退）
+└── ui/
+    ├── Home.kt              主页：环形图、明细列表、搜索、悬浮待确认
+    ├── Sheet.kt             记一笔 / 编辑账单 / 金额键盘
+    ├── Settings.kt          设置页
+    ├── Pending.kt           待确认列表
+    ├── ThemePicker.kt       长按唤出的 3D 主题轮播
+    ├── Skin.kt              四套皮肤的视觉参数（形状/描边/图标框/图表色）
+    ├── Theme.kt             主题与配色
+    ├── Calendar.kt          日期区间选择
+    └── Util.kt              金额格式化 / 输入清洗
+```
+
+## 文档
+
+| 文档 | 内容 |
 |---|---|
-| `app/src/main/java/com/catjiang/xiaozhangben/` | 源码（`data/` Room 数据层、`capture/` 通知抓取、`ui/` Compose 界面） |
-| `app/schemas/` | Room 各版本 schema（迁移用） |
-| `docs/` | 设计与风格参考 |
-| `prototype/index.html` | HTML 交互原型 |
-| `xzb-test/` | 模拟器回归脚本与假通知器（仅开发用） |
-| `HANDOFF.md` | 开发交接文档：版本沿革、踩坑记录 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 分层结构、数据模型、抓取链路、主题系统、关键设计约束 |
+| [docs/DEVELOPING.md](docs/DEVELOPING.md) | 新电脑从零跑起来、构建、测试、装机、发版、已知坑 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本沿革（每个版本改了什么） |
+| [HANDOFF.md](HANDOFF.md) | 开发交接日志：踩坑记录与决策依据（按时间倒序追加） |
+| [docs/auto-capture-design.md](docs/auto-capture-design.md) | 自动抓取的架构与每一次真机事故的根因分析 |
+| [AGENTS.md](AGENTS.md) | 协作约定（提交规范、文档同步、代码红线） |
+| `prototype/index.html` | 最早的 HTML 交互原型（设计基线） |
 
 ## 隐私
 
-App 无网络权限依赖，账单只落在本机 SQLite（`xzb.db`）。通知监听只解析支付类通知的标题与金额，不上传、不分享。
+- 无网络请求，账单只写本机 `databases/xzb.db`
+- 通知监听只解析支付类通知的标题与金额文本，不保存通知全文、不上传
+- 备份文件由用户手动导出，App 不主动外发
+
+## License
+
+个人项目，未声明开源许可。仓库里的代码仅作学习参考，请勿直接用于商业分发。
