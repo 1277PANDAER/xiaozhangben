@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小账本 · 风格参考</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 28px 56px;
+    background: #eceef3;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    color: #2b2f38;
+  }
+  .head { text-align: center; margin-bottom: 30px; }
+  .head h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: .5px; }
+  .head p { margin: 0; font-size: 12px; color: #7b8494; }
+  .row { display: flex; gap: 30px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
+  .item { width: 340px; }
+  .cap { text-align: center; margin-bottom: 12px; }
+  .cap b { font-size: 14px; letter-spacing: 1px; }
+  .cap span { display: block; font-size: 11px; color: #8b93a3; margin-top: 4px; }
+  .phone {
+    width: 340px; height: 700px; border-radius: 34px; overflow: hidden;
+    position: relative; box-shadow: 0 18px 44px rgba(18,24,40,.18);
+  }
+  .status { height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 10px; opacity: .65; }
+  .pad { padding: 0 16px; }
+
+  /* ---------------- A · 扁平插画风 ---------------- */
+  .flat { background: #FFF7EC; color: #22263a; }
+  .flat .title { font-size: 23px; font-weight: 800; letter-spacing: .5px; }
+  .flat .date { font-size: 10px; color: #6b7086; }
+  .flat .pill { border: 2px solid #22263a; border-radius: 999px; padding: 3px 9px; font-size: 10px; font-weight: 700; }
+  .flat .chips { display: flex; gap: 6px; margin-top: 12px; }
+  .flat .chip { padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 2px solid #22263a; background: #fff; }
+  .flat .chip.on { background: #FF6B57; color: #fff; }
+  .flat .card { background: #fff; border: 2px solid #22263a; border-radius: 18px; box-shadow: 4px 4px 0 #22263a; padding: 14px; margin-top: 12px; }
+  .flat .donut { width: 132px; height: 132px; border-radius: 50%; margin: 6px auto 10px; position: relative;
+    background: conic-gradient(#FF6B57 0 24.7%, #2FB9A8 24.7% 48.2%, #FFC24B 48.2% 69.8%, #7C6BFF 69.8% 87.7%, #6FA8FF 87.7% 100%); }
+  .flat .hole { position: absolute; inset: 22px; background: #fff; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .flat .hole small { font-size: 9px; color: #6b7086; }
+  .flat .hole b { font-size: 19px; }
+  .flat .cat { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 7px 0; }
+  .flat .dot { width: 10px; height: 10px; border-radius: 3px; }
+  .flat .cat .nm { flex: 1; font-weight: 600; }
+  .flat .cat .pc { width: 42px; text-align: right; font-size: 10px; color: #6b7086; }
+  .flat .billhead { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 8px; }
+  .flat .billhead b { font-size: 13px; }
+  .flat .menu { font-size: 15px; letter-spacing: -1px; }
+  .flat .bill { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed #e3dccd; }
+  .flat .ico { width: 34px; height: 34px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #FFE7D6; }
+  .flat .bill .t { flex: 1; }
+  .flat .bill .t b { display: block; font-size: 12px; }
+  .flat .bill .t span { font-size: 9.5px; color: #7a8095; }
+  .flat .amt2 { font-size: 13px; font-weight: 800; color: #E5484D; }
+  .flat .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; background: #fff; border-top: 2px solid #22263a; display: flex; align-items: center; justify-content: space-around; font-size: 10px; font-weight: 700; }
+  .flat .plus { width: 42px; height: 42px; border-radius: 50%; background: #FF6B57; border: 2px solid #22263a; box-shadow: 3px 3px 0 #22263a; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .flat .illus { position: absolute; right: 14px; top: 60px; opacity: .9; }
+
+  /* ---------------- B · 清新风 ---------------- */
+  .fresh { background: linear-gradient(180deg,#F3FBF8 0%, #EDF4FE 100%); color: #2F3E46; }
+  .fresh .title { font-size: 20px; font-weight: 600; letter-spacing: 2px; color: #2F3E46; }
+  .fresh .date { font-size: 10px; color: #93A5AC; }
+  .fresh .pill { border-radius: 999px; padding: 4px 10px; font-size: 10px; background: #E4F4EF; color: #2F8F7C; }
+  .fresh .chips { display: flex; gap: 6px; margin-top: 14px; }
+  .fresh .chip { padding: 5px 12px; border-radius: 999px; font-size: 11px; background: rgba(255,255,255,.75); color: #7d9098; }
+  .fresh .chip.on { background: #D9F2EC; color: #2F8F7C; font-weight: 600; }
+  .fresh .card { background: #fff; border-radius: 24px; box-shadow: 0 12px 34px rgba(47,62,70,.07); padding: 16px 16px 12px; margin-top: 14px; }
+  .fresh .donut { width: 128px; height: 128px; border-radius: 50%; margin: 2px auto 12px; position: relative;
+    background: conic-gradient(#7FD1C1 0 24.7%, #A8C8FF 24.7% 48.2%, #FFD9C0 48.2% 69.8%, #C9B8F5 69.8% 87.7%, #FFE9A8 87.7% 100%); }
+  .fresh .hole { position: absolute; inset: 16px; background: #fff; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .fresh .hole small { font-size: 9px; color: #9aacb3; letter-spacing: 1px; }
+  .fresh .hole b { font-size: 18px; font-weight: 600; color: #2F3E46; }
+  .fresh .cat { display: flex; align-items: center; gap: 9px; font-size: 12px; margin: 9px 0; color: #4b5c63; }
+  .fresh .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .fresh .cat .nm { flex: 1; }
+  .fresh .cat .pc { width: 40px; text-align: right; font-size: 10px; color: #a3b3ba; }
+  .fresh .billhead { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 6px; }
+  .fresh .billhead b { font-size: 13px; font-weight: 600; letter-spacing: 1px; }
+  .fresh .menu { font-size: 15px; color: #b3c2c8; }
+  .fresh .bill { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+  .fresh .ico { width: 36px; height: 36px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #EFF7F5; }
+  .fresh .bill .t { flex: 1; }
+  .fresh .bill .t b { display: block; font-size: 12px; font-weight: 500; }
+  .fresh .bill .t span { font-size: 9.5px; color: #a3b3ba; }
+  .fresh .amt2 { font-size: 13px; color: #E2646A; }
+  .fresh .nav { position: absolute; left: 16px; right: 16px; bottom: 14px; height: 54px; background: rgba(255,255,255,.9); backdrop-filter: blur(8px); border-radius: 22px; box-shadow: 0 8px 24px rgba(47,62,70,.1); display: flex; align-items: center; justify-content: space-around; font-size: 10px; color: #7d9098; }
+  .fresh .plus { width: 40px; height: 40px; border-radius: 50%; background: #57C2AE; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 6px 16px rgba(87,194,174,.4); }
+
+  /* ---------------- C · 复古风 ---------------- */
+  .retro { background: #F2E7D0; color: #2E2A25; font-family: Georgia, "Songti SC", "Times New Roman", serif; }
+  .retro .title { font-size: 22px; letter-spacing: 3px; }
+  .retro .date { font-size: 10px; letter-spacing: 1px; color: #6b6252; }
+  .retro .pill { border: 1.5px solid #2E2A25; border-radius: 3px; padding: 3px 8px; font-size: 9.5px; letter-spacing: 1px; }
+  .retro .chips { display: flex; gap: 6px; margin-top: 12px; }
+  .retro .chip { padding: 4px 10px; border: 1.5px solid #8f8474; border-radius: 3px; font-size: 10.5px; color: #6b6252; background: transparent; letter-spacing: .5px; }
+  .retro .chip.on { background: #2E2A25; color: #F2E7D0; border-color: #2E2A25; }
+  .retro .card { background: #FBF3E2; border: 1.5px solid #2E2A25; border-radius: 6px; padding: 14px; margin-top: 12px; position: relative; }
+  .retro .donut { width: 126px; height: 126px; border-radius: 50%; margin: 4px auto 12px; position: relative;
+    background: conic-gradient(#B5533C 0 24.7%, #4F7C74 24.7% 48.2%, #D9A441 48.2% 69.8%, #6B7A4F 69.8% 87.7%, #A98A6B 87.7% 100%); }
+  .retro .hole { position: absolute; inset: 20px; background: #FBF3E2; border: 1.5px solid #2E2A25; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .retro .hole small { font-size: 8.5px; letter-spacing: 2px; color: #6b6252; }
+  .retro .hole b { font-size: 17px; letter-spacing: .5px; }
+  .retro .cat { display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin: 7px 0; }
+  .retro .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #2E2A25; }
+  .retro .cat .nm { flex: 1; }
+  .retro .cat .pc { width: 40px; text-align: right; font-size: 9.5px; color: #6b6252; }
+  .retro .billhead { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 4px; border-top: 1.5px dashed #b9a887; padding-top: 10px; }
+  .retro .billhead b { font-size: 12px; letter-spacing: 2px; }
+  .retro .menu { font-size: 15px; letter-spacing: -1px; }
+  .retro .bill { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dotted #c9bb9f; }
+  .retro .ico { width: 32px; height: 32px; border: 1.5px solid #2E2A25; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; background: #EFE2C8; }
+  .retro .bill .t { flex: 1; }
+  .retro .bill .t b { display: block; font-size: 12px; }
+  .retro .bill .t span { font-size: 9px; color: #7a6f5c; letter-spacing: .5px; }
+  .retro .amt2 { font-size: 12.5px; color: #B5533C; }
+  .retro .nav { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: #2E2A25; color: #F2E7D0; display: flex; align-items: center; justify-content: space-around; font-size: 9.5px; letter-spacing: 1.5px; }
+  .retro .plus { width: 38px; height: 38px; border-radius: 50%; background: #D9A441; color: #2E2A25; border: 1.5px solid #2E2A25; display: flex; align-items: center; justify-content: center; font-size: 19px; }
+  .retro .stamp { position: absolute; right: 10px; top: 10px; width: 46px; height: 46px; border: 2px solid #B5533C; color: #B5533C; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 8px; letter-spacing: 1px; transform: rotate(-12deg); opacity: .85; text-align: center; line-height: 1.2; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>小账本 · 三种画风参考</h1>
+  <p>同一份数据（11 月：总支出 ¥2019.04 · 56 笔）在三种视觉语言下的样子</p>
+</div>
+
+<div class="row">
+
+  <!-- ============ A 扁平插画风 ============ -->
+  <div class="item">
+    <div class="cap"><b>A · 扁平插画风</b><span>高饱和撞色 · 粗描边 · 贴纸感阴影 · 手绘小图标</span></div>
+    <div class="phone flat">
+      <div class="status"><span>18:24</span><span>▲ 5G ▮ 82%</span></div>
+      <div class="pad">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px">
+          <div class="title">小账本</div>
+          <div style="text-align:right"><div class="date">11月24日 · 周二</div><div class="pill" style="margin-top:5px;display:inline-block">待确认 2</div></div>
+        </div>
+        <div class="chips">
+          <div class="chip">本周</div><div class="chip on">本月</div><div class="chip">本年</div><div class="chip">自定义</div>
+        </div>
+        <div class="card">
+          <div class="donut">
+            <div class="hole"><small>总支出</small><b>¥2019.04</b></div>
+          </div>
+          <div class="cat"><span class="dot" style="background:#FF6B57"></span><span class="nm">🍚 吃饭</span><b>¥498.32</b><span class="pc">24.7%</span></div>
+          <div class="cat"><span class="dot" style="background:#2FB9A8"></span><span class="nm">🛍️ 日常</span><b>¥475.05</b><span class="pc">23.5%</span></div>
+          <div class="cat"><span class="dot" style="background:#FFC24B"></span><span class="nm">💊 医疗</span><b>¥435.89</b><span class="pc">21.6%</span></div>
+          <div class="cat"><span class="dot" style="background:#7C6BFF"></span><span class="nm">👕 衣服</span><b>¥361.33</b><span class="pc">17.9%</span></div>
+        </div>
+        <div class="billhead"><b>账单明细</b><span class="menu">☰</span></div>
+        <div class="bill"><div class="ico">🍚</div><div class="t"><b>鸡公煲</b><span>吃饭 · 自动 · 18:28</span></div><div class="amt2">-¥17.5</div></div>
+        <div class="bill"><div class="ico">🍚</div><div class="t"><b>食堂自选</b><span>吃饭 · 自动 · 11:39</span></div><div class="amt2">-¥14.88</div></div>
+        <div class="bill"><div class="ico" style="background:#EDE8FF">🎮</div><div class="t"><b>qq飞车</b><span>娱乐 · 自动 · 13:33</span></div><div class="amt2">-¥1</div></div>
+      </div>
+      <div class="nav"><span>🏠 主页</span><div class="plus">+</div><span>⚙️ 设置</span></div>
+    </div>
+  </div>
+
+  <!-- ============ B 清新风 ============ -->
+  <div class="item">
+    <div class="cap"><b>B · 清新风</b><span>低饱和薄荷蓝 · 大圆角 · 轻投影 · 留白多</span></div>
+    <div class="phone fresh">
+      <div class="status"><span>18:24</span><span>▲ 5G ▮ 82%</span></div>
+      <div class="pad">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px">
+          <div class="title">小账本</div>
+          <div style="text-align:right"><div class="date">11月24日 · 周二</div><div class="pill" style="margin-top:5px;display:inline-block">待确认 2</div></div>
+        </div>
+        <div class="chips">
+          <div class="chip">本周</div><div class="chip on">本月</div><div class="chip">本年</div><div class="chip">自定义</div>
+        </div>
+        <div class="card">
+          <div class="donut">
+            <div class="hole"><small>总支出</small><b>¥2019.04</b></div>
+          </div>
+          <div class="cat"><span class="dot" style="background:#7FD1C1"></span><span class="nm">吃饭</span><b>¥498.32</b><span class="pc">24.7%</span></div>
+          <div class="cat"><span class="dot" style="background:#A8C8FF"></span><span class="nm">日常</span><b>¥475.05</b><span class="pc">23.5%</span></div>
+          <div class="cat"><span class="dot" style="background:#FFD9C0"></span><span class="nm">医疗</span><b>¥435.89</b><span class="pc">21.6%</span></div>
+          <div class="cat"><span class="dot" style="background:#C9B8F5"></span><span class="nm">衣服</span><b>¥361.33</b><span class="pc">17.9%</span></div>
+        </div>
+        <div class="billhead"><b>账单明细</b><span class="menu">☰</span></div>
+        <div class="bill"><div class="ico">🍚</div><div class="t"><b>鸡公煲</b><span>吃饭 · 自动 · 18:28</span></div><div class="amt2">-¥17.5</div></div>
+        <div class="bill"><div class="ico">🍚</div><div class="t"><b>食堂自选</b><span>吃饭 · 自动 · 11:39</span></div><div class="amt2">-¥14.88</div></div>
+        <div class="bill"><div class="ico" style="background:#F3EFFF">🎮</div><div class="t"><b>qq飞车</b><span>娱乐 · 自动 · 13:33</span></div><div class="amt2">-¥1</div></div>
+      </div>
+      <div class="nav"><span>主页</span><div class="plus">+</div><span>设置</span></div>
+    </div>
+  </div>
+
+  <!-- ============ C 复古风 ============ -->
+  <div class="item">
+    <div class="cap"><b>C · 复古风</b><span>牛皮纸底色 · 砖红/橄榄/芥末 · 衬线字 · 票据感</span></div>
+    <div class="phone retro">
+      <div class="status"><span>18:24</span><span>▲ 5G ▮ 82%</span></div>
+      <div class="pad">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px">
+          <div class="title">小账本</div>
+          <div style="text-align:right"><div class="date">NOV 24 · TUE</div><div class="pill" style="margin-top:5px;display:inline-block">待确认 2</div></div>
+        </div>
+        <div class="chips">
+          <div class="chip">本周</div><div class="chip on">本月</div><div class="chip">本年</div><div class="chip">自定义</div>
+        </div>
+        <div class="card">
+          <div class="stamp">LEDGER<br>2026</div>
+          <div class="donut">
+            <div class="hole"><small>总支出</small><b>¥2019.04</b></div>
+          </div>
+          <div class="cat"><span class="dot" style="background:#B5533C"></span><span class="nm">吃饭</span><b>¥498.32</b><span class="pc">24.7%</span></div>
+          <div class="cat"><span class="dot" style="background:#4F7C74"></span><span class="nm">日常</span><b>¥475.05</b><span class="pc">23.5%</span></div>
+          <div class="cat"><span class="dot" style="background:#D9A441"></span><span class="nm">医疗</span><b>¥435.89</b><span class="pc">21.6%</span></div>
+          <div class="cat"><span class="dot" style="background:#6B7A4F"></span><span class="nm">衣服</span><b>¥361.33</b><span class="pc">17.9%</span></div>
+        </div>
+        <div class="billhead"><b>账单明细</b><span class="menu">☰</span></div>
+        <div class="bill"><div class="ico">饭</div><div class="t"><b>鸡公煲</b><span>吃饭 · 自动 · 18:28</span></div><div class="amt2">-¥17.5</div></div>
+        <div class="bill"><div class="ico">饭</div><div class="t"><b>食堂自选</b><span>吃饭 · 自动 · 11:39</span></div><div class="amt2">-¥14.88</div></div>
+        <div class="bill"><div class="ico">戏</div><div class="t"><b>qq飞车</b><span>娱乐 · 自动 · 13:33</span></div><div class="amt2">-¥1</div></div>
+      </div>
+      <div class="nav"><span>主 页</span><div class="plus">+</div><span>设 置</span></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小账本</string>
+    <string name="capture_channel_name">抓取提醒</string>
+    <string name="capture_run_channel_name">抓取运行中</string>
+    <string name="pending_notify_title">发现一笔支出，待确认</string>
+</resources>

@@ -1,0 +1,29 @@
+# 构建产物
+build/
+app/build/
+.gradle/
+.kotlin/
+*.iml
+.idea/
+captures/
+
+# 本机环境（含绝对路径）
+local.properties
+xzb-test/fakenotifier/local.properties
+
+# 签名密钥（绝不公开：公开后别人可签同名同签名的假更新）
+keystore/
+*.jks
+*.keystore
+
+# 安装包（体积大，走 Release 附件）
+*.apk
+*.aab
+
+# 备份/临时
+*.bak
+*.log
+scratch/
+
+# 测试产物
+xzb-test/out/

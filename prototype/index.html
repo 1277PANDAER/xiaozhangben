@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小账本 · 交互原型</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="light" data-accent="blue">
+<div class="stage">
+  <div class="stage-head">
+    <b>小账本 · 交互原型</b>
+    点 ➕ 从底部弹出记账面板，光标自动聚焦金额并弹出键盘 · 点日期行收起键盘弹小日历 · 时间用滚轮调 · 全局贝塞尔动画<br>
+    （图标为占位符，正式版使用矢量图标；数据为演示假数据）
+  </div>
+
+  <div class="phone" id="phone">
+    <div class="statusbar">
+      <span id="clock">14:30</span>
+      <span class="dots"><span class="dot-sig"></span><span class="dot-wifi"></span><span class="dot-batt"></span></span>
+    </div>
+
+    <div class="screen-host">
+
+      <section class="view" id="view-home">
+        <div class="scroll">
+          <div class="home-title"><h1>小账本</h1><span id="home-date"></span></div>
+          <div class="chips" id="chips">
+            <button class="chip" data-range="week">本周</button>
+            <button class="chip" data-range="month">本月</button>
+            <button class="chip" data-range="year">本年</button>
+            <button class="chip" data-range="custom">自定义</button>
+          </div>
+          <div class="range-label" id="range-label"></div>
+
+          <div class="card chart-card">
+            <div class="donut-wrap">
+              <svg id="donut-svg" viewBox="0 0 200 200"></svg>
+              <div class="donut-center"><span>总支出</span><b id="donut-total">¥0</b></div>
+            </div>
+            <div class="legend" id="legend"></div>
+          </div>
+
+          <div class="list-head"><h2>账单明细</h2><span>点分类可筛选 · 左滑可编辑/删除</span></div>
+          <div class="filter-bar" id="filter-bar"></div>
+          <div id="record-list"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings">
+        <div class="scroll">
+          <div class="home-title"><h1>设置</h1></div>
+
+          <div class="set-group">
+            <div class="g-title">外观</div>
+            <div class="set-card">
+              <div class="set-row">
+                <span class="s-icon">🌗</span>
+                <span class="s-mid">主题模式</span>
+              </div>
+              <div class="pill-row" id="mode-pills">
+                <button class="pill" data-mode="light">浅色</button>
+                <button class="pill" data-mode="dark">深色</button>
+                <button class="pill" data-mode="system">跟随系统</button>
+              </div>
+              <div class="set-row">
+                <span class="s-icon">🎨</span>
+                <span class="s-mid">主题色</span>
+              </div>
+              <div class="swatches" id="swatches">
+                <button class="swatch" data-accent="blue" style="background:#4C6FFF"></button>
+                <button class="swatch" data-accent="green" style="background:#10B981"></button>
+                <button class="swatch" data-accent="purple" style="background:#8B5CF6"></button>
+                <button class="swatch" data-accent="orange" style="background:#F59E0B"></button>
+                <button class="swatch" data-accent="pink" style="background:#EC4899"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="g-title">记账</div>
+            <div class="set-card">
+              <div class="set-row tap" id="go-categories">
+                <span class="s-icon">🗂️</span>
+                <span class="s-mid">分类管理<div class="s-sub">左滑分类可编辑、删除</div></span>
+                <span class="s-right"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="g-title">数据</div>
+            <div class="set-card">
+              <div class="set-row tap" id="btn-export">
+                <span class="s-icon">📤</span>
+                <span class="s-mid">导出数据<div class="s-sub">选择保存位置，导出 JSON 备份文件</div></span>
+                <span class="s-right"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+              </div>
+              <div class="set-row tap" id="btn-import">
+                <span class="s-icon">📥</span>
+                <span class="s-mid">导入数据<div class="s-sub">选择备份文件，合并去重导入</div></span>
+                <span class="s-right"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <div class="g-title">关于</div>
+            <div class="set-card">
+              <div class="set-row">
+                <span class="s-icon">🧾</span>
+                <span class="s-mid">小账本<div class="s-sub">本地记账，数据不出手机</div></span>
+                <span class="s-right">版本 1.0.0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-categories">
+        <div class="appbar">
+          <button class="back" data-close="categories"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7"/></svg></button>
+          <div class="title">分类管理</div>
+        </div>
+        <div class="scroll">
+          <div class="set-card" id="cat-list"></div>
+          <button class="add-cat" id="btn-add-cat">＋ 新增分类</button>
+          <div class="hint-text">左滑分类可编辑或删除；「其他」为保留分类，不可删除。删除已被使用的分类时，其账单会自动归入「其他」。</div>
+        </div>
+      </section>
+
+    </div>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab on" data-nav="home" id="tab-home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H14V15h-4v5.5H5.5A1.5 1.5 0 0 1 4 19z"/></svg>
+        主页
+      </button>
+      <div class="tab-plus-wrap"><button class="tab-plus" id="btn-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <button class="tab" data-nav="settings" id="tab-settings">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.17 8.9a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.5.42h3.84c.25 0 .45-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6c-1.99 0-3.6-1.61-3.6-3.6s1.61-3.6 3.6-3.6 3.6 1.61 3.6 3.6-1.61 3.6-3.6 3.6z"/></svg>
+        设置
+      </button>
+    </nav>
+
+    <div class="overlay" id="add-overlay">
+      <div class="sheet tall-sheet">
+        <div class="sheet-top">
+          <div class="sheet-title">记一笔</div>
+          <button class="sheet-close" id="add-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="sheet-body">
+          <div class="amount-line-input" id="add-amount-row"><span class="cur">¥</span><span class="amount-display empty" id="add-amount">0</span></div>
+          <div class="amount-hint-tap">点金额用滚轮选择</div>
+          <div class="sec-title">选择分类</div>
+          <div class="cat-grid" id="add-cats"></div>
+          <div class="form-row tap" id="add-date-row">
+            <span class="fl">发生日期</span>
+            <span class="fv" id="add-date"></span>
+          </div>
+          <div class="hint-text" id="add-hint"></div>
+          <div class="form-row"><span class="fl">备注</span><input class="ipt" id="add-note" placeholder="买的什么？如：食堂午饭"></div>
+          <button class="btn primary big" id="add-save">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="edit-overlay">
+      <div class="sheet tall-sheet">
+        <div class="sheet-top">
+          <div class="sheet-title">编辑账单</div>
+          <button class="sheet-close" id="edit-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="sheet-body">
+          <div class="amount-line-input" id="edit-amount-row"><span class="cur">¥</span><span class="amount-display" id="edit-amount">0</span></div>
+          <div class="amount-hint-tap">点金额用滚轮选择</div>
+          <div class="sec-title">选择分类</div>
+          <div class="cat-grid" id="edit-cats"></div>
+          <div class="form-row tap" id="edit-date-row">
+            <span class="fl">发生日期</span>
+            <span class="fv" id="edit-date">—</span>
+          </div>
+          <div class="form-row tap" id="edit-time-row">
+            <span class="fl">发生时间</span>
+            <span class="fv accent" id="edit-time">00:00:00</span>
+          </div>
+          <div class="form-row">
+            <span class="fl">最后编辑时间</span>
+            <span class="fv muted" id="edit-updated">—（尚未编辑过）</span>
+          </div>
+          <div class="form-row"><span class="fl">备注</span><input class="ipt" id="edit-note" placeholder="买的什么？"></div>
+          <button class="btn primary big" id="edit-save">保存修改</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="amount-overlay">
+      <div class="sheet">
+        <div class="sheet-top">
+          <div class="sheet-title">选择金额</div>
+          <div class="amount-preview" id="amount-preview">¥0</div>
+        </div>
+        <div class="wheels">
+          <div class="wheel-box"><div class="wheel" id="wa-y"></div><span class="w-unit">元</span></div>
+          <div class="wheel-box"><div class="wheel" id="wa-j"></div><span class="w-unit">角</span></div>
+          <div class="wheel-box"><div class="wheel" id="wa-f"></div><span class="w-unit">分</span></div>
+          <div class="wheel-indicator"></div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn" id="amount-cancel">取消</button>
+          <button class="btn primary" id="amount-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="time-overlay">
+      <div class="sheet">
+        <div class="sheet-top">
+          <div class="sheet-title">选择时间</div>
+        </div>
+        <div class="wheels">
+          <div class="wheel-box"><div class="wheel" id="wh-h"></div><span class="w-unit">时</span></div>
+          <div class="wheel-box"><div class="wheel" id="wh-m"></div><span class="w-unit">分</span></div>
+          <div class="wheel-box"><div class="wheel" id="wh-s"></div><span class="w-unit">秒</span></div>
+          <div class="wheel-indicator"></div>
+        </div>
+        <div class="sheet-foot">
+          <button class="btn" id="time-cancel">取消</button>
+          <button class="btn primary" id="time-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="cal-overlay">
+      <div class="sheet">
+        <div class="sheet-head">
+          <button class="nav-btn" id="cal-prev">‹</button>
+          <div class="cal-title" id="cal-title"></div>
+          <button class="nav-btn" id="cal-next">›</button>
+        </div>
+        <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div class="cal-grid" id="cal-grid"></div>
+        <div class="sheet-foot">
+          <button class="btn" id="cal-cancel">取消</button>
+          <button class="btn primary" id="cal-ok">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay center" id="dialog-overlay">
+      <div class="dialog" id="dialog-box"></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <input type="file" id="import-file" accept=".json,application/json" style="display:none">
+
+  <div class="stage-foot">原型仅用于确认界面与交互流程，正式安卓版会用完全一致的结构实现。</div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,408 @@
+package com.catjiang.xiaozhangben.data
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.Index
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+fun emo(vararg codes: Int): String {
+    val sb = StringBuilder()
+    for (c in codes) sb.appendCodePoint(c)
+    return sb.toString()
+}
+
+@Entity(tableName = "categories")
+data class Category(
+    @PrimaryKey val id: String,
+    val name: String,
+    val icon: String,
+    val locked: Boolean = false,
+    val sort: Int = 0,
+    // 云同步用：updatedAt 参与冲突判定（大者胜），deletedAt 做墓碑（软删除）
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0L,
+    val deletedAt: Long? = null
+)
+
+@Entity(tableName = "transactions", indices = [Index(value = ["uid"], unique = true)])
+data class Tx(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val catId: String,
+    val amount: Long,
+    val note: String = "",
+    val at: Long,
+    val created: Long,
+    val updated: Long? = null,
+    @ColumnInfo(defaultValue = "0") val src: Int = 0,
+    // uid：跨设备的稳定身份（本机 id 仍是自增主键，不动 UI/DAO 调用）
+    @ColumnInfo(defaultValue = "") val uid: String = newUid(),
+    // deletedAt：软删除时间戳。非空=已删除，界面过滤掉，同步时作为墓碑上传
+    val deletedAt: Long? = null
+)
+
+/** 生成跨设备唯一 id。不用 java.util.UUID 是为了避免额外 import 冲突。 */
+fun newUid(): String = java.util.UUID.randomUUID().toString().replace("-", "")
+
+@Entity(tableName = "pendings")
+data class Pending(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channel: String,
+    val amount: Long,
+    val merchant: String = "",
+    val catId: String,
+    val at: Long,
+    val created: Long
+)
+
+@Entity(tableName = "signals")
+data class Signal(
+    @PrimaryKey val key: String,
+    val seen: Long
+)
+
+@Dao
+interface AppDao {
+    @Query("SELECT * FROM transactions WHERE deletedAt IS NULL ORDER BY at DESC")
+    fun txFlow(): Flow<List<Tx>>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun allTx(): List<Tx>
+
+    @Query("SELECT * FROM categories WHERE deletedAt IS NULL ORDER BY sort, id")
+    fun catFlow(): Flow<List<Category>>
+
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun catCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCats(list: List<Category>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTxIgnore(list: List<Tx>)
+
+    @Query("SELECT id FROM transactions")
+    suspend fun txIds(): List<Long>
+
+    @Insert
+    suspend fun insertTx(t: Tx): Long
+
+    @Update
+    suspend fun updateTx(t: Tx)
+
+    @Delete
+    suspend fun deleteTx(t: Tx)
+
+    // 软删除：保留行做同步墓碑，界面查询已过滤 deletedAt IS NULL
+    @Query("UPDATE transactions SET deletedAt = :ts, updated = :ts WHERE id = :id")
+    suspend fun softDeleteTx(id: Long, ts: Long)
+
+    @Query("UPDATE categories SET deletedAt = :ts, updatedAt = :ts WHERE id = :id")
+    suspend fun softDeleteCat(id: String, ts: Long)
+
+    @Update
+    suspend fun updateCat(c: Category)
+
+    @Query("UPDATE transactions SET catId = :to WHERE catId = :from")
+    suspend fun reassign(from: String, to: String)
+
+    @Delete
+    suspend fun deleteCat(c: Category)
+
+    @Query("SELECT * FROM pendings ORDER BY at DESC")
+    fun pendingFlow(): Flow<List<Pending>>
+
+    @Insert
+    suspend fun insertPending(p: Pending): Long
+
+    @Delete
+    suspend fun deletePending(p: Pending)
+
+    @Query("SELECT COUNT(*) FROM signals WHERE key = :k")
+    suspend fun hasSignal(k: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSignal(s: Signal)
+
+    @Query("DELETE FROM signals WHERE seen < :before")
+    suspend fun pruneSignals(before: Long)
+}
+
+@Database(entities = [Category::class, Tx::class, Pending::class, Signal::class], version = 4, exportSchema = true)
+abstract class AppDb : RoomDatabase() {
+    abstract fun dao(): AppDao
+
+    companion object {
+        // v1.0.0 未导出 schema，@AutoMigration 无法在编译期生成迁移（实测生成列表为空），
+        // 故手写迁移；SQL 必须与 Room 生成的建表/校验语句一致，否则启动校验崩溃。
+        @Volatile
+        private var inst: AppDb? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `pendings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `channel` TEXT NOT NULL, `amount` INTEGER NOT NULL, `merchant` TEXT NOT NULL, `catId` TEXT NOT NULL, `at` INTEGER NOT NULL, `created` INTEGER NOT NULL)")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `src` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `signals` (`key` TEXT NOT NULL, `seen` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+            }
+        }
+
+        // v4：为云同步打底。本机自增主键 id 保持不变（不动任何 UI/DAO 调用），
+        // 另加 uid 做跨设备身份、deletedAt 做墓碑、categories.updatedAt 做冲突判定。
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // transactions: uid 先给空默认值，回填后再建唯一索引
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE `transactions` SET `uid` = lower(hex(randomblob(16))) WHERE `uid` = ''")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_uid` ON `transactions` (`uid`)")
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `deletedAt` INTEGER")
+                // categories
+                db.execSQL("ALTER TABLE `categories` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `categories` ADD COLUMN `deletedAt` INTEGER")
+                // 存量分类给出可比的更新时间基准
+                db.execSQL("UPDATE `categories` SET `updatedAt` = 1 WHERE `updatedAt` = 0")
+            }
+        }
+
+        fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
+            inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "xzb.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .build()
+                .also { inst = it }
+        }
+    }
+}
+
+object Defaults {
+    val categories = listOf(
+        Category("e1", "吃饭", emo(0x1F35A), false, 0),
+        Category("e2", "学习", emo(0x1F4DA), false, 1),
+        Category("e3", "日常", emo(0x1F6CD, 0xFE0F), false, 2),
+        Category("e4", "娱乐", emo(0x1F3AE), false, 3),
+        Category("e5", "衣服", emo(0x1F455), false, 4),
+        Category("e6", "交通", emo(0x1F68C), false, 5),
+        Category("e7", "医疗", emo(0x1F48A), false, 6),
+        Category("e8", "其他", emo(0x1F4E6), true, 7)
+    )
+
+    val emojiChoices = listOf(
+        emo(0x1F35A), emo(0x1F4DA), emo(0x1F6CD, 0xFE0F), emo(0x1F3AE),
+        emo(0x1F455), emo(0x1F68C), emo(0x1F48A), emo(0x1F3E0),
+        emo(0x2615), emo(0x1F381), emo(0x1F9E7), emo(0x1F4B0),
+        emo(0x1F4C8), emo(0x2708, 0xFE0F), emo(0x1F431), emo(0x1F4E6),
+        emo(0x1F35C), emo(0x1F3A7), emo(0x1F484), emo(0x26BD)
+    )
+}
+
+val Context.dataStore by preferencesDataStore("xzb_settings")
+
+class SettingsStore(private val ctx: Context) {
+    private val MODE = stringPreferencesKey("theme_mode")
+    private val ACCENT = stringPreferencesKey("accent")
+    private val STYLE = stringPreferencesKey("ui_style")
+
+    val flow: Flow<AppSettings> = ctx.dataStore.data.map {
+        AppSettings(
+            mode = it[MODE] ?: "system",
+            accent = it[ACCENT] ?: "blue",
+            captureOn = it[CapturePrefs.ON] ?: true,
+            captureWx = it[CapturePrefs.WX] ?: true,
+            captureAli = it[CapturePrefs.ALI] ?: true,
+            lastCap = it[CapturePrefs.LAST] ?: 0L,
+            guideSeen = it[CapturePrefs.GUIDE] ?: false,
+            style = it[STYLE] ?: "default"
+        )
+    }
+
+    suspend fun setMode(m: String) { ctx.dataStore.edit { it[MODE] = m } }
+    suspend fun setAccent(a: String) { ctx.dataStore.edit { it[ACCENT] = a } }
+    suspend fun setCaptureOn(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ON] = v } }
+    suspend fun setCaptureWx(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.WX] = v } }
+    suspend fun setCaptureAli(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ALI] = v } }
+    suspend fun setGuideSeen(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.GUIDE] = v } }
+    suspend fun setStyle(v: String) { ctx.dataStore.edit { it[STYLE] = v } }
+}
+
+object CapturePrefs {
+    val ON = booleanPreferencesKey("capture_on")
+    val WX = booleanPreferencesKey("capture_wechat")
+    val ALI = booleanPreferencesKey("capture_alipay")
+    val LAST = longPreferencesKey("capture_last")
+    val GUIDE = booleanPreferencesKey("guide_seen")
+
+    suspend fun read(ctx: Context): Triple<Boolean, Boolean, Boolean> {
+        val p = ctx.dataStore.data.first()
+        return Triple(p[ON] ?: true, p[WX] ?: true, p[ALI] ?: true)
+    }
+}
+
+data class AppSettings(
+    val mode: String = "system",
+    val accent: String = "blue",
+    val captureOn: Boolean = true,
+    val captureWx: Boolean = true,
+    val captureAli: Boolean = true,
+    val lastCap: Long = 0L,
+    val guideSeen: Boolean = false,
+    val style: String = "default"
+)
+
+@Serializable
+data class BackupCat(val id: String, val name: String, val icon: String, val locked: Boolean = false, val sort: Int = 0)
+
+@Serializable
+data class BackupTx(val id: Long, val catId: String, val amount: Long, val note: String = "", val at: Long, val created: Long = 0L, val updated: Long? = null, val src: Int = 0)
+
+@Serializable
+data class Backup(val app: String = "小账本", val schema: Int = 1, val exportedAt: String = "", val categories: List<BackupCat> = emptyList(), val transactions: List<BackupTx> = emptyList())
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val dao = AppDb.get(app).dao()
+    private val store = SettingsStore(app)
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+
+    val settings = store.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+    val txs = dao.txFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val cats = dao.catFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val pendings = dao.pendingFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        viewModelScope.launch { if (dao.catCount() == 0) dao.insertCats(Defaults.categories) }
+    }
+
+    fun addTx(catId: String, amount: Long, note: String, at: Long) {
+        viewModelScope.launch {
+            dao.insertTx(Tx(catId = catId, amount = amount, note = note, at = at, created = System.currentTimeMillis(), updated = null))
+        }
+    }
+
+    fun updateTx(t: Tx) {
+        viewModelScope.launch { dao.updateTx(t.copy(updated = System.currentTimeMillis())) }
+    }
+
+    fun deleteTx(t: Tx) {
+        viewModelScope.launch { dao.softDeleteTx(t.id, System.currentTimeMillis()) }
+    }
+
+    fun addCat(name: String, icon: String) {
+        viewModelScope.launch {
+            val next = (cats.value.maxOfOrNull { it.sort } ?: 0) + 1
+            val now = System.currentTimeMillis()
+            dao.insertCats(listOf(Category("c" + now, name, icon, false, next, updatedAt = now)))
+        }
+    }
+
+    fun saveCat(c: Category) {
+        viewModelScope.launch { dao.updateCat(c.copy(updatedAt = System.currentTimeMillis())) }
+    }
+
+    fun deleteCat(c: Category) {
+        viewModelScope.launch {
+            val other = cats.value.firstOrNull { it.locked } ?: return@launch
+            dao.reassign(c.id, other.id)
+            // 软删除：分类行保留做墓碑（否则换机同步后会被别的设备「复活」）
+            dao.softDeleteCat(c.id, System.currentTimeMillis())
+        }
+    }
+
+    fun setMode(m: String) { viewModelScope.launch { store.setMode(m) } }
+    fun setAccent(a: String) { viewModelScope.launch { store.setAccent(a) } }
+    fun setCaptureOn(v: Boolean) { viewModelScope.launch { store.setCaptureOn(v) } }
+    fun setCaptureWx(v: Boolean) { viewModelScope.launch { store.setCaptureWx(v) } }
+    fun setCaptureAli(v: Boolean) { viewModelScope.launch { store.setCaptureAli(v) } }
+    fun setGuideSeen(v: Boolean) { viewModelScope.launch { store.setGuideSeen(v) } }
+    fun setStyle(v: String) { viewModelScope.launch { store.setStyle(v) } }
+
+    fun discardPending(p: Pending) {
+        viewModelScope.launch { dao.deletePending(p) }
+    }
+
+    fun restorePending(p: Pending) {
+        viewModelScope.launch { dao.insertPending(p) }
+    }
+
+    fun confirmPending(p: Pending, catId: String, amount: Long, note: String) {
+        viewModelScope.launch {
+            val cat = cats.value.firstOrNull { it.id == catId }
+            val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
+            dao.insertTx(Tx(catId = cat?.id ?: fallback.id, amount = amount, note = note, at = p.at, created = System.currentTimeMillis(), src = 1))
+            dao.deletePending(p)
+        }
+    }
+
+    fun confirmAllPendings() {
+        viewModelScope.launch {
+            val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
+            val list = dao.pendingFlow().first()
+            list.forEach { p ->
+                val catOk = cats.value.any { it.id == p.catId }
+                dao.insertTx(Tx(catId = if (catOk) p.catId else fallback.id, amount = p.amount, note = p.merchant, at = p.at, created = System.currentTimeMillis(), src = 1))
+                dao.deletePending(p)
+            }
+        }
+    }
+
+    fun testCapture() {
+        viewModelScope.launch {
+            val list = cats.value.ifEmpty { dao.catFlow().first() }
+            val now = System.currentTimeMillis()
+            val merchant = "罗森便利店（测试）"
+            dao.insertPending(
+                Pending(channel = "wechat", amount = 1880, merchant = merchant, catId = com.catjiang.xiaozhangben.capture.Rules.suggest(list, merchant), at = now, created = now)
+            )
+        }
+    }
+
+    suspend fun exportJson(): String {
+        val b = Backup(
+            exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date()),
+            categories = cats.value.map { BackupCat(it.id, it.name, it.icon, it.locked, it.sort) },
+            transactions = txs.value.map { BackupTx(it.id, it.catId, it.amount, it.note, it.at, it.created, it.updated, it.src) }
+        )
+        return json.encodeToString(Backup.serializer(), b)
+    }
+
+    suspend fun importJson(text: String): Pair<Int, Int> {
+        val b = json.decodeFromString(Backup.serializer(), text)
+        val existingCats = cats.value.map { it.id }.toSet()
+        val newCats = b.categories.filter { it.id !in existingCats }
+            .map { Category(it.id, it.name, it.icon, it.locked, it.sort) }
+        if (newCats.isNotEmpty()) dao.insertCats(newCats)
+        val existingTx = dao.txIds().toSet()
+        val newTx = b.transactions.filter { it.id !in existingTx }
+            .map { Tx(id = it.id, catId = it.catId, amount = it.amount, note = it.note, at = it.at, created = if (it.created > 0) it.created else it.at, updated = it.updated, src = it.src) }
+        if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx)
+        val skipped = b.transactions.size - newTx.size
+        return Pair(newTx.size, skipped)
+    }
+}
