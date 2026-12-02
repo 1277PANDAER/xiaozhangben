@@ -19,6 +19,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -109,6 +110,12 @@ interface AppDao {
 
     @Query("SELECT id FROM transactions")
     suspend fun txIds(): List<Long>
+
+    @Query("SELECT uid FROM transactions")
+    suspend fun txUids(): List<String>
+
+    @Query("SELECT * FROM pendings WHERE id = :id")
+    suspend fun pendingById(id: Long): Pending?
 
     @Insert
     suspend fun insertTx(t: Tx): Long
@@ -269,6 +276,42 @@ object CapturePrefs {
     }
 }
 
+/**
+ * 备份合并（纯函数，便于单元测试）：
+ * - 有 uid 的条目按 uid 判重
+ * - 旧备份没有 uid → 用「发生时间+金额+备注+分类」生成稳定指纹，重复导入同样能识别
+ * - 同金额同时间但备注不同的两笔，指纹不同，都会被保留（不会误合并合法交易）
+ */
+fun mergeBackup(existingUids: Set<String>, incoming: List<BackupTx>): Pair<List<Tx>, Int> {
+    val seen = HashSet<String>(existingUids)
+    val out = ArrayList<Tx>(incoming.size)
+    var skipped = 0
+    incoming.forEach { t ->
+        val uid = t.uid.ifBlank { legacyUidOf(t) }
+        if (!seen.add(uid)) { skipped++; return@forEach }
+        out.add(
+            Tx(
+                catId = t.catId,
+                amount = t.amount,
+                note = t.note,
+                at = t.at,
+                created = if (t.created > 0) t.created else t.at,
+                updated = t.updated,
+                src = t.src,
+                uid = uid
+            )
+        )
+    }
+    return out to skipped
+}
+
+/** 旧版备份没有 uid：生成 32 位稳定指纹（MD5，与 uid 同格式），同一笔重复导入指纹不变 */
+fun legacyUidOf(t: BackupTx): String {
+    val raw = t.at.toString() + "|" + t.amount + "|" + t.note + "|" + t.catId
+    val md = java.security.MessageDigest.getInstance("MD5")
+    return md.digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}
+
 data class AppSettings(
     val mode: String = "system",
     val accent: String = "blue",
@@ -286,13 +329,25 @@ data class AppSettings(
 data class BackupCat(val id: String, val name: String, val icon: String, val locked: Boolean = false, val sort: Int = 0)
 
 @Serializable
-data class BackupTx(val id: Long, val catId: String, val amount: Long, val note: String = "", val at: Long, val created: Long = 0L, val updated: Long? = null, val src: Int = 0)
+data class BackupTx(
+    val id: Long = 0,
+    val catId: String,
+    val amount: Long,
+    val note: String = "",
+    val at: Long,
+    val created: Long = 0L,
+    val updated: Long? = null,
+    val src: Int = 0,
+    /** 跨设备唯一标识；旧备份没有这个字段，导入时按 at+amount+note 生成稳定指纹 */
+    val uid: String = ""
+)
 
 @Serializable
 data class Backup(val app: String = "小账本", val schema: Int = 1, val exportedAt: String = "", val categories: List<BackupCat> = emptyList(), val transactions: List<BackupTx> = emptyList())
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val dao = AppDb.get(app).dao()
+    private val db = AppDb.get(app)
+    private val dao = db.dao()
     private val store = SettingsStore(app)
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
@@ -361,19 +416,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val cat = cats.value.firstOrNull { it.id == catId }
             val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
-            dao.insertTx(Tx(catId = cat?.id ?: fallback.id, amount = amount, note = note, at = p.at, created = System.currentTimeMillis(), src = 1))
-            dao.deletePending(p)
+            // 事务 + 幂等：先确认这条待处理记录仍存在，再「插入正式账单 + 删除待确认」，
+            // 中途崩溃或连点两下都不会重复入账
+            db.withTransaction {
+                if (dao.pendingById(p.id) == null) return@withTransaction
+                dao.insertTx(Tx(catId = cat?.id ?: fallback.id, amount = amount, note = note, at = p.at, created = System.currentTimeMillis(), src = 1))
+                dao.deletePending(p)
+            }
         }
     }
 
     fun confirmAllPendings() {
         viewModelScope.launch {
             val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
-            val list = dao.pendingFlow().first()
-            list.forEach { p ->
-                val catOk = cats.value.any { it.id == p.catId }
-                dao.insertTx(Tx(catId = if (catOk) p.catId else fallback.id, amount = p.amount, note = p.merchant, at = p.at, created = System.currentTimeMillis(), src = 1))
-                dao.deletePending(p)
+            db.withTransaction {
+                val list = dao.pendingFlow().first()
+                list.forEach { p ->
+                    if (dao.pendingById(p.id) == null) return@forEach
+                    val catOk = cats.value.any { it.id == p.catId }
+                    dao.insertTx(Tx(catId = if (catOk) p.catId else fallback.id, amount = p.amount, note = p.merchant, at = p.at, created = System.currentTimeMillis(), src = 1))
+                    dao.deletePending(p)
+                }
             }
         }
     }
@@ -393,7 +456,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val b = Backup(
             exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date()),
             categories = cats.value.map { BackupCat(it.id, it.name, it.icon, it.locked, it.sort) },
-            transactions = txs.value.map { BackupTx(it.id, it.catId, it.amount, it.note, it.at, it.created, it.updated, it.src) }
+            transactions = txs.value.map { BackupTx(it.id, it.catId, it.amount, it.note, it.at, it.created, it.updated, it.src, it.uid) }
         )
         return json.encodeToString(Backup.serializer(), b)
     }
@@ -403,12 +466,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val existingCats = cats.value.map { it.id }.toSet()
         val newCats = b.categories.filter { it.id !in existingCats }
             .map { Category(it.id, it.name, it.icon, it.locked, it.sort) }
-        if (newCats.isNotEmpty()) dao.insertCats(newCats)
-        val existingTx = dao.txIds().toSet()
-        val newTx = b.transactions.filter { it.id !in existingTx }
-            .map { Tx(id = it.id, catId = it.catId, amount = it.amount, note = it.note, at = it.at, created = if (it.created > 0) it.created else it.at, updated = it.updated, src = it.src) }
-        if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx)
-        val skipped = b.transactions.size - newTx.size
+
+        // 按 uid 判重（不再用本机自增 id）：换机导入、重复导入都不会丢单或重复
+        val (newTx, skipped) = mergeBackup(dao.txUids().toSet(), b.transactions)
+
+        db.withTransaction {
+            if (newCats.isNotEmpty()) dao.insertCats(newCats)
+            if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx)
+        }
         return Pair(newTx.size, skipped)
     }
 }

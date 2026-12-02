@@ -56,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -64,6 +65,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,6 +138,17 @@ fun HomeScreen(
         }
     }
 
+    // 跨零点/跨月：回到前台时刷新一次“现在”，避免时间区间停留在昨天
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) nowTick = System.currentTimeMillis()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val q = query.trim()
     // 搜索：跨全部账单（不受时间段/分类筛选限制），匹配备注或分类名
@@ -175,6 +190,7 @@ fun HomeScreen(
             // —— 板块区：搜索时单页，否则四个时间段横向轮播 ——
             if (searchOn) {
                 HomePage(
+                    nowTick = nowTick,
                     rangeKey = null,
                     txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
                     sortMode = sortMode,
@@ -194,6 +210,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 ) { page ->
                     HomePage(
+                        nowTick = nowTick,
                         rangeKey = rangeOrder[page],
                         txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
                         sortMode = sortMode,
@@ -247,6 +264,7 @@ fun HomeScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomePage(
+    nowTick: Long,
     rangeKey: String?,
     txs: List<Tx>,
     cats: List<Category>,
@@ -270,7 +288,7 @@ private fun HomePage(
 ) {
     val skin = LocalSkin.current
     val searchOn = rangeKey == null
-    val now = System.currentTimeMillis()
+    val now = nowTick
     val start: Long
     val end: Long
     when (rangeKey) {
@@ -283,13 +301,21 @@ private fun HomePage(
         }
     }
     // 用 remember 固定列表身份：避免每帧重组都生成新 List，导致下游动画/remember 反复重启
-    val inRange = remember(txs, rangeKey, customStart, customEnd) {
+    val inRange = remember(txs, rangeKey, customStart, customEnd, nowTick) {
         if (searchOn) emptyList() else txs.filter { it.at in start..end }
     }
     val shown = remember(inRange, catFilter) {
         if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
     }
-    val total = if (searchOn) searchHits.sumOf { it.amount } else shown.sumOf { it.amount }
+    // 环形图与图例始终展示整段时间范围的全部分类：保留全局比例，
+    // 筛选分类只做两件事——高亮该扇区、把下方账单列表过滤掉
+    val legend = remember(inRange) {
+        inRange.groupBy { it.catId }
+            .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
+            .sortedByDescending { it.amount }
+    }
+    val legendTotal = remember(legend) { legend.sumOf { it.amount } }
+    val total = if (searchOn) searchHits.sumOf { it.amount } else legendTotal
 
     // 进入板块时总支出从 0 滚到目标值
     val totalAnim = remember { Animatable(0f) }
@@ -310,13 +336,6 @@ private fun HomePage(
             map.getOrPut(dayStart(t.at)) { mutableListOf() }.add(t)
         }
         map.entries.map { it.key to it.value }
-    }
-    // 图例与环形图都基于「筛选后」的数据：筛选某个分类后就只剩它自己（100%），
-    // 否则会出现百分比之和 >100%、环形图扇区相互重叠的问题
-    val legend = remember(shown) {
-        shown.groupBy { it.catId }
-            .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
-            .sortedByDescending { it.amount }
     }
     val rangeLabel = when (rangeKey) {
         "week" -> "本周"
@@ -360,7 +379,8 @@ private fun HomePage(
                             )
                         } else {
                             DonutChart(
-                                slices = legend.map { palFor(cats, it.catId) to (if (total > 0) it.amount.toFloat() / total.toFloat() else 0f) },
+                                slices = legend.map { palFor(cats, it.catId) to (if (legendTotal > 0) it.amount.toFloat() / legendTotal.toFloat() else 0f) },
+                                selectedIndex = legend.indexOfFirst { it.catId == catFilter },
                                 centerLabel = "总支出",
                                 centerValue = money(totalAnim.value.toLong()),
                                 onSliceClick = { index ->
@@ -381,7 +401,7 @@ private fun HomePage(
                                 LegendItem(
                                     cat = catMap[row.catId],
                                     amount = row.amount,
-                                    total = total,
+                                    total = legendTotal,
                                     selected = catFilter == row.catId,
                                     color = palFor(cats, row.catId),
                                     delayMs = idx * 45,
@@ -747,7 +767,8 @@ fun DonutChart(
     slices: List<Pair<Color, Float>>,
     centerLabel: String,
     centerValue: String,
-    onSliceClick: (Int) -> Unit
+    onSliceClick: (Int) -> Unit,
+    selectedIndex: Int = -1
 ) {
     val track = MaterialTheme.colorScheme.outline
     // 进场只扫入一次；之后数据变化只让各扇区平滑伸缩，不再从 0 重扫（否则看着像转了好几圈）
@@ -802,11 +823,13 @@ fun DonutChart(
                 style = Stroke(width = stroke, cap = StrokeCap.Butt)
             )
             var startAngle = -90f
-            shown.forEach { (color, share) ->
+            shown.forEachIndexed { i, (color, share) ->
                 val sweep = share * 360f * appear.value
                 if (sweep > 0.6f) {
+                    // 选中某个分类时，其余扇区变淡，形成高亮
+                    val arcColor = if (selectedIndex >= 0 && i != selectedIndex) color.copy(alpha = 0.20f) else color
                     drawArc(
-                        color = color,
+                        color = arcColor,
                         startAngle = startAngle + 0.6f,
                         sweepAngle = sweep - 1.2f,
                         useCenter = false,

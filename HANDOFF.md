@@ -661,3 +661,22 @@ create table if not exists public.cat (
 
 **验证（Find X8，8fps 录屏切片）**：修复前点击筛选，环形图先塌成一小段再从起点重新长出；修复后全程保持闭合，仅扇区比例平滑变化，无闪烁。筛选「吃饭」后：环 = 单色整圈，列表仅一条「吃饭 ¥1562.46 100.0%」，筛选胶囊「仅看「吃饭」✕」正常。
 
+## 41. v1.7.4（2026-12-02）— 按第三方评审做数据安全加固
+
+评审文档 `attachments/xiaozhangben_project_review.docx`（38k 字）逐条核对后的结论：只有 P0 三类是真问题，性能/拆分/CI 属于过度设计，未采纳。用户选择环形图方案 B。
+
+**改动**
+1. `Data.kt`：ViewModel 持有 `db`；`confirmPending` / `confirmAllPendings` 改为 `db.withTransaction { if (dao.pendingById(p.id) == null) return; insertTx; deletePending }` —— 事务 + 幂等。
+2. `BackupTx` 增加 `uid`；新增纯函数 `mergeBackup(existingUids, incoming)` 与 `legacyUidOf()`（MD5 of `at|amount|note|catId`）；`importJson` 改用 uid 判重并放进事务，**不再写死自增 id**（旧实现换机导入会静默丢单）。
+3. `AndroidManifest.xml`：`allowBackup=false`。
+4. `CaptureService`：新增 `redact()`，日志里金额写 `-¥**`、标题截断 6 字；不再记录完整商户名与通知正文。
+5. `Home.kt`：`nowTick` + `Lifecycle ON_RESUME` 刷新，解决跨零点区间不更新；`inRange/legend` 加 `nowTick` 依赖。
+6. `Home.kt` 环形图回到「全局比例」：`legend` 基于 `inRange`，`legendTotal` 用于百分比；`DonutChart(selectedIndex=...)` 把未选中扇区 alpha 降到 0.20。
+
+**验证**
+- 单测：`C:\xzb_build` 跑 `testDebugUnitTest` → RulesTest 20、BackupMergeTest 5、SearchFilterTest 5，全绿。
+- 环形图高亮：截图像素统计（半径 190–255 环带，30° 分扇区，chroma>60 计为鲜艳）——未筛选时鲜艳集中在 0–3 扇区（吃饭 28.8%）；选中「日常」后鲜艳只出现在 3–6 扇区（24%），其余扇区 0%，证明高亮生效。
+- 日志脱敏：`capture_log.txt` 实读到 `命中[自测] 微信 -¥** 连通性测试 | 微信支付【自…`。
+- 数据：升级后 200 笔 / ¥5423.23 / DB v4 / uid 201 条完整。
+- 注：本年总额由 ¥5485.53 变 ¥5423.23，是「其他 · 饼干开货 ¥62.30」在 12-02 17:30 被软删除（`deletedAt` 有值），与本次改动无关；需要可用一句 SQL 还原。
+

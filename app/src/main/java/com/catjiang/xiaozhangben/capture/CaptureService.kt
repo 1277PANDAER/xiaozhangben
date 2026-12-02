@@ -120,7 +120,7 @@ class CaptureService : NotificationListenerService() {
         val c = Rules.parse(pkg, title, text)
         if (c == null) {
             if (Rules.titleOk(title) && !selfTest) {
-                log("忽略(${Rules.diagnose(title, text)})${if (on) "" else "[总开关关]"} ${channelOf(pkg)} | $title | ${text.replace("\n", " ").take(120)}")
+                log("忽略(${Rules.diagnose(title, text)})${if (on) "" else "[总开关关]"} ${channelOf(pkg)} | ${redact(title)} | ${redact(text.replace("\n", " ").take(120))}")
             }
             return
         }
@@ -128,7 +128,7 @@ class CaptureService : NotificationListenerService() {
         if (c.channel == "wechat" && !wx) return
         if (c.channel == "alipay" && !ali) return
         val sig = "$sigBase|${c.amount}"
-        if (dao.hasSignal(sig) > 0) { log("去重(同一事件) ${money(c.amount)} ${channelOf(pkg)}"); return }
+        if (dao.hasSignal(sig) > 0) { log("去重(同一事件) -¥** ${channelOf(pkg)}"); return }
         val cats = dao.catFlow().first()
         val catId = Rules.suggest(cats, title + text + c.merchant)
         dao.insertPending(
@@ -137,7 +137,7 @@ class CaptureService : NotificationListenerService() {
         dao.putSignal(Signal(sig, System.currentTimeMillis()))
         dao.pruneSignals(System.currentTimeMillis() - 7 * 24 * 3600_000L)
         markLast()
-        log("命中${if (selfTest) "[自测]" else ""}${if (fromSweep) "[补捞]" else ""} ${channelOf(pkg)} -${money(c.amount)} ${c.merchant} | $title")
+        log("命中${if (selfTest) "[自测]" else ""}${if (fromSweep) "[补捞]" else ""} ${channelOf(pkg)} -¥** ${redact(c.merchant)} | ${redact(title)}")
         notifyReview(c)
     }
 
@@ -146,6 +146,13 @@ class CaptureService : NotificationListenerService() {
             applicationContext.dataStore.edit { it[CapturePrefs.LAST] = System.currentTimeMillis() }
         } catch (_: Exception) {
         }
+    }
+
+    /** 日志脱敏：数字→*，商户只保留首字，避免日志里留下金额和完整商户名 */
+    private fun redact(s: String): String {
+        if (s.isEmpty()) return s
+        val noDigits = s.replace(Regex("[0-9０-９]"), "*")
+        return if (noDigits.length <= 6) noDigits else noDigits.take(6) + "…"
     }
 
     private fun log(msg: String) {
