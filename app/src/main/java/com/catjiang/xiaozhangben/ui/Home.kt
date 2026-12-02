@@ -282,8 +282,13 @@ private fun HomePage(
             end = dayEnd(if (customEnd > 0) customEnd else now)
         }
     }
-    val inRange = if (searchOn) emptyList() else txs.filter { it.at in start..end }
-    val shown = if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
+    // 用 remember 固定列表身份：避免每帧重组都生成新 List，导致下游动画/remember 反复重启
+    val inRange = remember(txs, rangeKey, customStart, customEnd) {
+        if (searchOn) emptyList() else txs.filter { it.at in start..end }
+    }
+    val shown = remember(inRange, catFilter) {
+        if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
+    }
     val total = if (searchOn) searchHits.sumOf { it.amount } else shown.sumOf { it.amount }
 
     // 进入板块时总支出从 0 滚到目标值
@@ -306,8 +311,10 @@ private fun HomePage(
         }
         map.entries.map { it.key to it.value }
     }
-    val legend = remember(inRange) {
-        inRange.groupBy { it.catId }
+    // 图例与环形图都基于「筛选后」的数据：筛选某个分类后就只剩它自己（100%），
+    // 否则会出现百分比之和 >100%、环形图扇区相互重叠的问题
+    val legend = remember(shown) {
+        shown.groupBy { it.catId }
             .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
             .sortedByDescending { it.amount }
     }
@@ -743,10 +750,17 @@ fun DonutChart(
     onSliceClick: (Int) -> Unit
 ) {
     val track = MaterialTheme.colorScheme.outline
-    val sweepAnim = remember { Animatable(0f) }
-    LaunchedEffect(slices) {
-        sweepAnim.snapTo(0f)
-        sweepAnim.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+    // 进场只扫入一次；之后数据变化只让各扇区平滑伸缩，不再从 0 重扫（否则看着像转了好几圈）
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appear.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+    }
+    val shown = slices.map { (color, share) ->
+        color to androidx.compose.animation.core.animateFloatAsState(
+            targetValue = share,
+            animationSpec = tween(420, easing = FastOutSlowInEasing),
+            label = "sliceShare"
+        ).value
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Canvas(
@@ -788,8 +802,8 @@ fun DonutChart(
                 style = Stroke(width = stroke, cap = StrokeCap.Butt)
             )
             var startAngle = -90f
-            slices.forEach { (color, share) ->
-                val sweep = share * 360f * sweepAnim.value
+            shown.forEach { (color, share) ->
+                val sweep = share * 360f * appear.value
                 if (sweep > 0.6f) {
                     drawArc(
                         color = color,
