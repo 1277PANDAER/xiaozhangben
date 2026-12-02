@@ -630,3 +630,21 @@ create table if not exists public.cat (
 - **关键坑**：跟随系统**不能用 `SCREEN_ORIENTATION_UNSPECIFIED`**——它只是“不指定”，Activity 不会重新按设备方向布局（实测点「跟随」后仍停在竖屏）。`SCREEN_ORIENTATION_USER` 才会遵循用户旋转设置。
 - 真机验证（Find X8 / 1080×2400）：默认竖屏下 `user_rotation=1` 仍为 1080×2400；切「跟随」后变 2400×1080；再点「竖屏」立即回到 1080×2400，`dumpsys` 分别为 `SCREEN_ORIENTATION_USER` / `SCREEN_ORIENTATION_PORTRAIT`。
 
+## 39. v1.7.2（2026-12-02）— 主页板块整块滑动 + 长按误触修复
+
+**需求**：切换本周/本月/本年时只有数字和日期在变，画面没有过渡；要像主题轮播那样「旧板块滑出、新板块滑入」，数据和板块是一个整体。
+
+**做法（`ui/Home.kt` 重构）**：
+- 拆成 `HomeScreen`（状态 + 布局）与 `HomePage`（一个时间段的完整板块：统计卡 + 明细列表，自带 `LazyColumn` 与数字动画）。
+- `HomeScreen` 用 `HorizontalPager(rememberPagerState(initialPage = 当前 rangeKey 下标) { 4 })` 装四个板块；`LaunchedEffect(pagerState.currentPage)` 把 `rangeKey` 同步回去（滑到「自定义」自动展开日历）。
+- 顶部「小账本」标题与搜索栏留在 pager 外固定不动；搜索态不分页，单页渲染 `HomePage(rangeKey = null)`。
+- 每个板块的 `totalAnim` 在进入时从 0 滚到目标值；`legend` / `groups` 各自 `remember`，不跨页共享。
+- 行内 `SwipeRow` 的手势优先于 pager，实测在某一行左滑只展开「编辑/删除」，不会翻页。
+
+**附带修复**：长按唤肤原先只在下一次指针事件里判断移动，慢速滑动（>500ms 且移动很缓）会先触发长按 → 弹出主题面板。改为移动超过 `touchSlop` 立即 `removeCallbacks` 且 `trigger` 里再查 `moved` 兜底。
+
+**真机验证（Find X8）**：
+- 拖动中途截图可见「本月」左移出画、「本年」从右侧进入，统计卡与列表整体位移。
+- 本年 ¥5485.53 与用户截图一致；本月 ¥0 经数据库核对为真（12 月 0 笔，11 月 57 笔 ¥2037.54）。
+- 2.2 秒慢滑不再弹主题面板；点按长按 0.9 秒仍正常唤出。
+

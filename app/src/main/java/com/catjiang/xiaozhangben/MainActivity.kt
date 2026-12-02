@@ -143,18 +143,25 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                 // 触发后把后续事件消费掉，避免抬手时又点到下面的控件
                 val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 var fired = false
-                val trigger = Runnable { fired = true; themePicker = true }
+                var moved = false
+                val trigger = Runnable { if (!moved) { fired = true; themePicker = true } }
                 awaitPointerEventScope {
                     while (true) {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         fired = false
+                        moved = false
                         handler.postDelayed(trigger, viewConfiguration.longPressTimeoutMillis)
                         while (true) {
                             val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             if (fired) e.changes.forEach { it.consume() }
                             val c = e.changes.firstOrNull { it.id == down.id } ?: break
                             if (!c.pressed) break
-                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                            // 一旦移动超过触摸阈值就判定为滑动，立刻取消长按计时
+                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                moved = true
+                                handler.removeCallbacks(trigger)
+                                break
+                            }
                         }
                         handler.removeCallbacks(trigger)
                     }

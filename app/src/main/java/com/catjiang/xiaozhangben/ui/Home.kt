@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -119,54 +122,183 @@ fun HomeScreen(
     // 0 = 时间倒序（按天分组）　1 = 金额从高到低　2 = 金额从低到高
     var sortMode by rememberSaveable { mutableStateOf(0) }
     val skin = LocalSkin.current
+    val rangeOrder = listOf("week", "month", "year", "custom")
 
-    val (start, end) = when (rangeKey) {
-        "week" -> weekStart() to dayEnd(System.currentTimeMillis())
-        "month" -> monthStart() to dayEnd(System.currentTimeMillis())
-        "year" -> yearStart() to dayEnd(System.currentTimeMillis())
-        else -> (if (customStart > 0) dayStart(customStart) else monthStart()) to
-            dayEnd(if (customEnd > 0) customEnd else System.currentTimeMillis())
+    // 四个时间段各自是一个完整板块，横向轮播：手指拖动时整块跟着走
+    val pagerState = rememberPagerState(initialPage = rangeOrder.indexOf(rangeKey).coerceAtLeast(0)) { rangeOrder.size }
+    LaunchedEffect(pagerState.currentPage) {
+        val rk = rangeOrder[pagerState.currentPage]
+        if (rk != rangeKey) {
+            rangeKey = rk
+            if (rk == "custom") customOpen = true
+        }
     }
 
-    val inRange = txs.filter { it.at in start..end }
-    val shown = if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
-    val catMap = cats.associateBy { it.id }
-    val total = shown.sumOf { it.amount }
-    // 切换时间段时，总支出从 0 滚到目标值
-    val totalAnim = remember { Animatable(0f) }
-    LaunchedEffect(rangeKey, catFilter, searchOn, total) {
-        totalAnim.snapTo(0f)
-        totalAnim.animateTo(total.toFloat(), tween(700, easing = FastOutSlowInEasing))
-    }
-
-    // 搜索：跨全部账单（不受时间段/分类筛选限制），匹配备注或分类名
+    val catMap = remember(cats) { cats.associateBy { it.id } }
     val q = query.trim()
+    // 搜索：跨全部账单（不受时间段/分类筛选限制），匹配备注或分类名
     val searchHits = remember(txs, q, cats) {
         if (q.isEmpty()) emptyList()
         else txs.filter { txMatchesQuery(it, q, catMap[it.catId]?.name) }.sortedByDescending { it.at }
     }
+    val dayTotals = remember(txs) { txs.groupBy { dayStart(it.at) }.mapValues { g -> g.value.sumOf { t -> t.amount } } }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // —— 固定标题区（不参与滑动） ——
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "小账本", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                if (searchOn) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SearchBar(
+                                query = query,
+                                onQueryChange = { query = it },
+                                onClose = { searchOn = false; query = "" },
+                                autoFocus = true
+                            )
+                        }
+                        TextButton(onClick = { searchOn = false; query = "" }) {
+                            Text("取消", fontFamily = skin.titleFamily, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
+            // —— 板块区：搜索时单页，否则四个时间段横向轮播 ——
+            if (searchOn) {
+                HomePage(
+                    rangeKey = null,
+                    txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
+                    sortMode = sortMode,
+                    customStart = customStart, customEnd = customEnd, customOpen = false,
+                    onCustomOpen = {}, onCustomApply = { _, _ -> },
+                    searchHits = searchHits, searchQuery = q,
+                    onOpenSearch = { searchOn = true },
+                    onSortChange = { sortMode = it },
+                    onFilterChange = onFilterChange, onEdit = onEdit,
+                    onDelete = { pendingDelete = it },
+                    dayTotals = dayTotals,
+                    bottomPadding = 120.dp
+                )
+            } else {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) { page ->
+                    HomePage(
+                        rangeKey = rangeOrder[page],
+                        txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
+                        sortMode = sortMode,
+                        customStart = customStart, customEnd = customEnd, customOpen = customOpen,
+                        onCustomOpen = { customOpen = true },
+                        onCustomApply = { st, en -> customStart = st; customEnd = en; customOpen = false },
+                        searchHits = emptyList(), searchQuery = "",
+                        onOpenSearch = { searchOn = true },
+                        onSortChange = { sortMode = it },
+                        onFilterChange = onFilterChange, onEdit = onEdit,
+                        onDelete = { pendingDelete = it },
+                        dayTotals = dayTotals,
+                        bottomPadding = if (pendingCount > 0) 96.dp else 24.dp
+                    )
+                }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = pendingCount > 0,
+            enter = androidx.compose.animation.slideInHorizontally(initialOffsetX = { it }) +
+                androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutHorizontally(targetOffsetX = { it }) +
+                androidx.compose.animation.fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(y = maxHeight * 0.75f)
+        ) {
+            PendingFab(count = pendingCount, onClick = onOpenPending)
+        }
+    }
+
+    pendingDelete?.let { t ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这笔账单？") },
+            text = { Text((catMap[t.catId]?.icon ?: "") + " " + (t.note.ifBlank { catMap[t.catId]?.name ?: "" }) + "　-" + money(t.amount) + "\n" + fmtDateTime(t.at)) },
+            confirmButton = {
+                TextButton(onClick = { onDelete(t); pendingDelete = null }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+        )
+    }
+}
+
+/**
+ * 一个时间段的完整板块：统计卡 + 账单明细。
+ * 每个板块自带滚动位置与数字动画；被 pager 包起来时整块一起滑动。
+ * rangeKey == null 表示搜索结果模式。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomePage(
+    rangeKey: String?,
+    txs: List<Tx>,
+    cats: List<Category>,
+    catMap: Map<String, Category>,
+    catFilter: String,
+    sortMode: Int,
+    customStart: Long,
+    customEnd: Long,
+    customOpen: Boolean,
+    onCustomOpen: () -> Unit,
+    onCustomApply: (Long, Long) -> Unit,
+    searchHits: List<Tx>,
+    searchQuery: String,
+    onOpenSearch: () -> Unit,
+    onSortChange: (Int) -> Unit,
+    onFilterChange: (String) -> Unit,
+    onEdit: (Tx) -> Unit,
+    onDelete: (Tx) -> Unit,
+    dayTotals: Map<Long, Long>,
+    bottomPadding: androidx.compose.ui.unit.Dp
+) {
+    val skin = LocalSkin.current
+    val searchOn = rangeKey == null
+    val now = System.currentTimeMillis()
+    val start: Long
+    val end: Long
+    when (rangeKey) {
+        "week" -> { start = weekStart(); end = dayEnd(now) }
+        "month" -> { start = monthStart(); end = dayEnd(now) }
+        "year" -> { start = yearStart(); end = dayEnd(now) }
+        else -> {
+            start = if (customStart > 0) dayStart(customStart) else monthStart()
+            end = dayEnd(if (customEnd > 0) customEnd else now)
+        }
+    }
+    val inRange = if (searchOn) emptyList() else txs.filter { it.at in start..end }
+    val shown = if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
+    val total = if (searchOn) searchHits.sumOf { it.amount } else shown.sumOf { it.amount }
+
+    // 进入板块时总支出从 0 滚到目标值
+    val totalAnim = remember { Animatable(0f) }
+    LaunchedEffect(searchOn, rangeKey, catFilter, total) {
+        totalAnim.snapTo(0f)
+        totalAnim.animateTo(total.toFloat(), tween(700, easing = FastOutSlowInEasing))
+    }
+
     val listTxs = if (searchOn) searchHits else shown
-    // 排序：金额模式按金额排，金额相同再按时间倒序
     val displayTxs = when (sortMode) {
         1 -> listTxs.sortedWith(compareByDescending<Tx> { it.amount }.thenByDescending { it.at })
         2 -> listTxs.sortedWith(compareBy<Tx> { it.amount }.thenByDescending { it.at })
         else -> listTxs
     }
-    val searchSummary = if (q.isEmpty()) "输入关键字开始搜索（备注或分类）"
-        else "找到 " + searchHits.size + " 笔 · 合计 " + money(searchHits.sumOf { it.amount })
-    val rangeLabel = when (rangeKey) {
-        "week" -> "本周"
-        "year" -> "本年"
-        "custom" -> "自定义"
-        else -> "本月"
-    }
-    val shortRange = fmtDateCN(start) + " — " + fmtDateCN(end)
-    val rangeText = if (rangeKey == "custom") {
-        fmtDateCN(start) + " — " + fmtDateCN(end)
-    } else {
-        fmtDateCN(start) + " — " + fmtDateCN(end) + "（截至今天）"
-    }
-
     val groups = remember(listTxs) {
         val map = LinkedHashMap<Long, MutableList<Tx>>()
         listTxs.sortedByDescending { it.at }.forEach { t ->
@@ -174,143 +306,109 @@ fun HomeScreen(
         }
         map.entries.map { it.key to it.value }
     }
-
-    val dayTotals = remember(txs) { txs.groupBy { dayStart(it.at) }.mapValues { g -> g.value.sumOf { t -> t.amount } } }
-
     val legend = remember(inRange) {
         inRange.groupBy { it.catId }
             .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
             .sortedByDescending { it.amount }
     }
+    val rangeLabel = when (rangeKey) {
+        "week" -> "本周"
+        "year" -> "本年"
+        "custom" -> "自定义"
+        else -> "本月"
+    }
+    val shortRange = fmtDateCN(start) + " — " + fmtDateCN(end)
+    val searchSummary = if (searchQuery.isEmpty()) "输入关键字开始搜索（备注或分类）"
+        else "找到 " + searchHits.size + " 笔 · 合计 " + money(searchHits.sumOf { it.amount })
 
-    val swipeThreshold = with(LocalDensity.current) { 80.dp.toPx() }
-    var swipeAcc by remember { mutableFloatStateOf(0f) }
-    val rangeOrder = listOf("week", "month", "year", "custom")
-
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(rangeKey) {
-                detectHorizontalDragGestures(
-                    onDragStart = { swipeAcc = 0f },
-                    onDragCancel = { swipeAcc = 0f },
-                    onDragEnd = {
-                        val i = rangeOrder.indexOf(rangeKey)
-                        if (swipeAcc <= -swipeThreshold && i < rangeOrder.lastIndex) {
-                            val next = rangeOrder[i + 1]
-                            if (next == "custom") { rangeKey = "custom"; customOpen = true } else rangeKey = next
-                        } else if (swipeAcc >= swipeThreshold && i > 0) {
-                            rangeKey = rangeOrder[i - 1]
-                        }
-                        swipeAcc = 0f
-                    }
-                ) { _, dx -> swipeAcc += dx }
-            }
-    ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            16.dp, 8.dp, 16.dp,
-            when {
-                searchOn -> 120.dp
-                pendingCount > 0 -> 96.dp
-                else -> 24.dp
-            }
-        )
+        contentPadding = PaddingValues(16.dp, 2.dp, 16.dp, bottomPadding)
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("小账本", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onBackground)
-            }
-            Spacer(Modifier.height(10.dp))
-            if (searchOn) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        SearchBar(
-                            query = query,
-                            onQueryChange = { query = it },
-                            onClose = { searchOn = false; query = "" },
-                            autoFocus = true
-                        )
+            if (!searchOn) {
+                SkinCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    rangeLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(shortRange, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (rangeKey == "custom" && !customOpen) {
+                                TextButton(onClick = onCustomOpen) {
+                                    Text("重新筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (rangeKey == "custom" && customOpen) {
+                            ExpenseCalendarBody(
+                                totals = dayTotals,
+                                initialStart = customStart,
+                                initialEnd = customEnd,
+                                onApply = onCustomApply
+                            )
+                        } else {
+                            DonutChart(
+                                slices = legend.map { palFor(cats, it.catId) to (if (total > 0) it.amount.toFloat() / total.toFloat() else 0f) },
+                                centerLabel = "总支出",
+                                centerValue = money(totalAnim.value.toLong()),
+                                onSliceClick = { index ->
+                                    legend.getOrNull(index)?.let { row ->
+                                        onFilterChange(if (catFilter == row.catId) "" else row.catId)
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            if (legend.isEmpty()) {
+                                Text(
+                                    "这个时间段还没有支出记录", fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                                )
+                            }
+                            legend.forEachIndexed { idx, row ->
+                                LegendItem(
+                                    cat = catMap[row.catId],
+                                    amount = row.amount,
+                                    total = total,
+                                    selected = catFilter == row.catId,
+                                    color = palFor(cats, row.catId),
+                                    delayMs = idx * 45,
+                                    onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
+                                )
+                            }
+                        }
                     }
-                    TextButton(onClick = { searchOn = false; query = "" }) {
-                        Text("取消", fontFamily = skin.titleFamily, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                SkinCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "搜索结果", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(searchSummary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
 
         item {
-            if (!searchOn) {
-            SkinCard {
-                Column(Modifier.padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                rangeLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(shortRange, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (rangeKey == "custom" && !customOpen) {
-                            TextButton(onClick = { customOpen = true }) {
-                                Text("重新筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (rangeKey == "custom" && customOpen) {
-                        ExpenseCalendarBody(
-                            totals = dayTotals,
-                            initialStart = customStart,
-                            initialEnd = customEnd,
-                            onApply = { st, en ->
-                                customStart = st
-                                customEnd = en
-                                customOpen = false
-                            }
-                        )
-                    } else {
-                    DonutChart(
-                        slices = legend.map { palFor(cats, it.catId) to (if (total > 0) it.amount.toFloat() / total.toFloat() else 0f) },
-                        centerLabel = "总支出",
-                        centerValue = money(totalAnim.value.toLong()),
-                        onSliceClick = { index ->
-                            legend.getOrNull(index)?.let { row ->
-                                onFilterChange(if (catFilter == row.catId) "" else row.catId)
-                            }
-                        }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    if (legend.isEmpty()) {
-                        Text("这个时间段还没有支出记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    }
-                    legend.forEachIndexed { idx, row ->
-                        LegendItem(
-                            cat = catMap[row.catId],
-                            amount = row.amount,
-                            total = total,
-                            selected = catFilter == row.catId,
-                            color = palFor(cats, row.catId),
-                            delayMs = idx * 45,
-                            onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
-                        )
-                    }
-                    }
-                }
-            }
-            }
-            Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (searchOn) "搜索结果" else "账单明细", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                Text(
+                    if (searchOn) "搜索结果" else "账单明细",
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (searchOn) {
-                        Text(searchSummary, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(8.dp))
-                    }
                     if (!searchOn) {
-                        IconButton(onClick = { searchOn = true }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onOpenSearch, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 Icons.Filled.Search,
                                 contentDescription = "搜索",
@@ -318,7 +416,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    SortMenu(sortMode) { sortMode = it }
+                    SortMenu(sortMode, onSortChange)
                 }
             }
             if (!searchOn) {
@@ -335,7 +433,11 @@ fun HomeScreen(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("仅看「" + (catMap[catFilter]?.name ?: "") + "」 ✕", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "仅看「" + (catMap[catFilter]?.name ?: "") + "」 ✕",
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -346,8 +448,8 @@ fun HomeScreen(
             item {
                 Text(
                     when {
-                        searchOn && q.isEmpty() -> "输入关键字开始搜索"
-                        searchOn -> "没有找到包含「" + q + "」的账单"
+                        searchOn && searchQuery.isEmpty() -> "输入关键字开始搜索"
+                        searchOn -> "没有找到包含「" + searchQuery + "」的账单"
                         catFilter.isNotEmpty() -> "这个分类在所选时间段没有账单"
                         else -> "这个时间段还没有账单\n点下方 " + emo(0x2795) + " 记一笔"
                     },
@@ -360,31 +462,30 @@ fun HomeScreen(
         }
 
         if (sortMode == 0) {
-        groups.forEach { (day, list) ->
-            item(key = "h$day") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(dayLabel(day), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("支出 " + money(list.sumOf { it.amount }), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            item(key = "c$day") {
-                SkinCard {
-                    Column {
-                        list.forEachIndexed { i, t ->
-                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                            SwipeRow(
-                                onEdit = { onEdit(t) },
-                                onDelete = { pendingDelete = t },
-                                content = { TxRow(t, catMap[t.catId], MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant) }
-                            )
-                        }
+            groups.forEach { (day, list) ->
+                item(key = "h$day") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(dayLabel(day), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("支出 " + money(list.sumOf { it.amount }), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                item(key = "c$day") {
+                    SkinCard {
+                        Column {
+                            list.forEachIndexed { i, t ->
+                                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                SwipeRow(
+                                    onEdit = { onEdit(t) },
+                                    onDelete = { onDelete(t) },
+                                    content = { TxRow(t, catMap[t.catId], MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant) }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
             }
-        }
         } else {
-            // 金额排序：不再按天分组，每 20 条一张卡（保证长列表也不卡）
             displayTxs.chunked(20).forEachIndexed { idx, chunk ->
                 item(key = "s$idx") {
                     SkinCard {
@@ -393,7 +494,7 @@ fun HomeScreen(
                                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                 SwipeRow(
                                     onEdit = { onEdit(t) },
-                                    onDelete = { pendingDelete = t },
+                                    onDelete = { onDelete(t) },
                                     content = {
                                         TxRow(
                                             t, catMap[t.catId],
@@ -410,32 +511,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-
-    androidx.compose.animation.AnimatedVisibility(
-        visible = pendingCount > 0,
-        enter = androidx.compose.animation.slideInHorizontally(initialOffsetX = { it }) +
-            androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.slideOutHorizontally(targetOffsetX = { it }) +
-            androidx.compose.animation.fadeOut(),
-        modifier = Modifier
-            .align(Alignment.TopEnd)
-            .offset(y = maxHeight * 0.75f)
-    ) {
-        PendingFab(count = pendingCount, onClick = onOpenPending)
-    }
-    }
-
-    pendingDelete?.let { t ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删除这笔账单？") },
-            text = { Text((catMap[t.catId]?.icon ?: "") + " " + (t.note.ifBlank { catMap[t.catId]?.name ?: "" }) + "　-" + money(t.amount) + "\n" + fmtDateTime(t.at)) },
-            confirmButton = {
-                TextButton(onClick = { onDelete(t); pendingDelete = null }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
-        )
     }
 }
 
