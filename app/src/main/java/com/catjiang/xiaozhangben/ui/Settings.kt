@@ -73,6 +73,7 @@ private val icExport = emo(0x1F4E4)
 private val icImport = emo(0x1F4E5)
 private val icApp = emo(0x1F9FE)
 private val icRobot = emo(0x1F916)
+private val icOrient = emo(0x1F4F1)
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
@@ -144,6 +145,23 @@ fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("主题", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     Text("长按页面任意处唤出主题面板（主题 / 主题色）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(icOrient, fontSize = 17.sp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("屏幕方向", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (settings.orientation == "auto") "跟随系统自动旋转" else "固定竖屏，手机横放也不旋转",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OrientChip("竖屏", settings.orientation != "auto") { vm.setOrientation("portrait") }
+                    OrientChip("跟随", settings.orientation == "auto") { vm.setOrientation("auto") }
                 }
             }
         }
@@ -518,4 +536,27 @@ fun CategoryDialog(initial: Category?, onDismiss: () -> Unit, onSave: (String, S
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
+}
+
+/** 屏幕方向的小胶囊按钮（选中填主色） */
+@Composable
+private fun OrientChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

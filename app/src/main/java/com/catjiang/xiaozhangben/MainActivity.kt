@@ -1,5 +1,6 @@
 package com.catjiang.xiaozhangben
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -77,6 +78,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: AppViewModel = viewModel()
             val settings by vm.settings.collectAsStateWithLifecycle()
+            // 屏幕方向：默认固定竖屏；可选跟随系统。改动后立即生效，无需重启
+            LaunchedEffect(settings.orientation) {
+                requestedOrientation = if (settings.orientation == "auto")
+                    ActivityInfo.SCREEN_ORIENTATION_USER
+                else
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
             XzbTheme(settings.mode, "blue", settings.style) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AppRoot(vm, startPending)

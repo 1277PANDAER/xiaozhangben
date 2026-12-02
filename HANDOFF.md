@@ -621,3 +621,12 @@ create table if not exists public.cat (
   - `xzb-test/out/`（QA 截图/录屏，且里面有真实 `xzb.db`）
 - Release `v1.7.0` 已挂 `xiaozhangben-v1.7.0.apk` 附件。
 - 推送必须带代理：`export HTTPS_PROXY=http://127.0.0.1:7897 HTTP_PROXY=http://127.0.0.1:7897`，`gh` 在 `C:\Program Files\GitHub CLI`。
+
+## 38. v1.7.1（2026-12-02）— 屏幕方向：固定竖屏（默认）/ 跟随系统
+
+- `AppSettings` 新增 `orientation`（DataStore key `screen_orientation`，默认 `"portrait"`）；`SettingsStore.setOrientation` + `vm.setOrientation`。
+- `MainActivity.setContent` 里 `LaunchedEffect(settings.orientation)` 设置 `requestedOrientation`：`portrait` → `SCREEN_ORIENTATION_PORTRAIT`，`auto` → `SCREEN_ORIENTATION_USER`。
+- 设置页「外观」卡片加一行（`HorizontalDivider` + 两个 `OrientChip` 胶囊），文案随当前值变化。
+- **关键坑**：跟随系统**不能用 `SCREEN_ORIENTATION_UNSPECIFIED`**——它只是“不指定”，Activity 不会重新按设备方向布局（实测点「跟随」后仍停在竖屏）。`SCREEN_ORIENTATION_USER` 才会遵循用户旋转设置。
+- 真机验证（Find X8 / 1080×2400）：默认竖屏下 `user_rotation=1` 仍为 1080×2400；切「跟随」后变 2400×1080；再点「竖屏」立即回到 1080×2400，`dumpsys` 分别为 `SCREEN_ORIENTATION_USER` / `SCREEN_ORIENTATION_PORTRAIT`。
+

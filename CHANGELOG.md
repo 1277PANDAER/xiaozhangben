@@ -2,6 +2,12 @@
 
 版本号规则：`versionCode` 每次 +1，`versionName` 语义化递增。安装包在 [Releases](https://github.com/1277PANDAER/xiaozhangben/releases)。
 
+## v1.7.1 — 屏幕方向可配置（39）
+
+- 新增设置项「外观 → 屏幕方向」，两个选项：**固定竖屏**（默认）/ **跟随系统**
+- 默认固定竖屏：手机横放或平放时界面不再跟着横过来（此前躺床上使用会变成 2400×1080 错位）
+- 切换立即生效，无需重启；底层用 `SCREEN_ORIENTATION_PORTRAIT` / `SCREEN_ORIENTATION_USER`（**不是 UNSPECIFIED，那个不会跟随旋转**）
+
 ## v1.7.0 — 主题浮层全屏滑动（versionCode 38）
 
 - 长按唤出的主题面板：**屏幕任意位置**左右滑都能切换主题卡（原仅卡片区域可滑）

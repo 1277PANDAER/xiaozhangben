@@ -230,6 +230,7 @@ class SettingsStore(private val ctx: Context) {
     private val MODE = stringPreferencesKey("theme_mode")
     private val ACCENT = stringPreferencesKey("accent")
     private val STYLE = stringPreferencesKey("ui_style")
+    private val ORIENT = stringPreferencesKey("screen_orientation")
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
@@ -240,7 +241,8 @@ class SettingsStore(private val ctx: Context) {
             captureAli = it[CapturePrefs.ALI] ?: true,
             lastCap = it[CapturePrefs.LAST] ?: 0L,
             guideSeen = it[CapturePrefs.GUIDE] ?: false,
-            style = it[STYLE] ?: "default"
+            style = it[STYLE] ?: "default",
+            orientation = it[ORIENT] ?: "portrait"
         )
     }
 
@@ -251,6 +253,7 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setCaptureAli(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ALI] = v } }
     suspend fun setGuideSeen(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.GUIDE] = v } }
     suspend fun setStyle(v: String) { ctx.dataStore.edit { it[STYLE] = v } }
+    suspend fun setOrientation(v: String) { ctx.dataStore.edit { it[ORIENT] = v } }
 }
 
 object CapturePrefs {
@@ -274,7 +277,9 @@ data class AppSettings(
     val captureAli: Boolean = true,
     val lastCap: Long = 0L,
     val guideSeen: Boolean = false,
-    val style: String = "default"
+    val style: String = "default",
+    /** 屏幕方向："portrait" 固定竖屏（默认）/ "auto" 跟随系统 */
+    val orientation: String = "portrait"
 )
 
 @Serializable
@@ -342,6 +347,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setCaptureAli(v: Boolean) { viewModelScope.launch { store.setCaptureAli(v) } }
     fun setGuideSeen(v: Boolean) { viewModelScope.launch { store.setGuideSeen(v) } }
     fun setStyle(v: String) { viewModelScope.launch { store.setStyle(v) } }
+    fun setOrientation(v: String) { viewModelScope.launch { store.setOrientation(v) } }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }
