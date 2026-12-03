@@ -680,3 +680,19 @@ create table if not exists public.cat (
 - 数据：升级后 200 笔 / ¥5423.23 / DB v4 / uid 201 条完整。
 - 注：本年总额由 ¥5485.53 变 ¥5423.23，是「其他 · 饼干开货 ¥62.30」在 12-02 17:30 被软删除（`deletedAt` 有值），与本次改动无关；需要可用一句 SQL 还原。
 
+## 42. v1.7.5（2026-12-02）— 摘要卡两种布局（上下 / 左右）
+
+需求：饼图板块右上角加切换按钮，点一下变成「左饼图 + 右分类」，右侧分类要上下排（名称一行、金额/占比一行）。
+
+实现（`Home.kt`）：
+- `HomePage` 内 `var sideLayout by rememberSaveable { mutableStateOf(false) }`。
+- 卡片标题行最右侧加 `LayoutToggleButton(side)`：自绘小图标（竖排三条 / 左块+右三条），提示切换后的排布。
+- `DonutChart` 增加 `modifier: Modifier = Modifier.fillMaxWidth()` 与 `chartSize: Dp = 190.dp` 两个参数。
+- 左右分支：`Row { DonutChart(modifier = Modifier.width(150.dp), chartSize = 150.dp); Column(weight(1f)) { LegendItemCompact(...) } }`。
+- 新增 `LegendItemCompact`：第一行色块+名称（超长省略号），第二行金额 + 百分比；沿用选中高亮与 0→目标值的滚动动画。
+
+真机验证（Find X8，本年 ¥5423.23 / 10 个分类）：
+- 竖排：总支出居中 (x 494–588)，吃饭行在 y 997；
+- 点按钮后：总支出移到左侧 (x 248–342)，吃饭名称 y 438、金额 y 507（上下两行），无截断、卡片不溢出；
+- 再点回到竖排，布局与筛选/高亮均正常。
+

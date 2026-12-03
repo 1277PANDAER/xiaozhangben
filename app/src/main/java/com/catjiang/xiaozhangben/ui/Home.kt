@@ -289,6 +289,8 @@ private fun HomePage(
     val skin = LocalSkin.current
     val searchOn = rangeKey == null
     val now = nowTick
+    // 摘要卡布局：false = 饼图在上、明细在下；true = 饼图在左、明细在右
+    var sideLayout by rememberSaveable { mutableStateOf(false) }
     val start: Long
     val end: Long
     when (rangeKey) {
@@ -368,6 +370,7 @@ private fun HomePage(
                                     Text("重新筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
+                            LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
                         }
                         Spacer(Modifier.height(10.dp))
                         if (rangeKey == "custom" && customOpen) {
@@ -377,6 +380,42 @@ private fun HomePage(
                                 initialEnd = customEnd,
                                 onApply = onCustomApply
                             )
+                        } else if (sideLayout) {
+                            // 左右布局：左饼图、右分类（分类名在上、金额在下）
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                DonutChart(
+                                    slices = legend.map { palFor(cats, it.catId) to (if (legendTotal > 0) it.amount.toFloat() / legendTotal.toFloat() else 0f) },
+                                    selectedIndex = legend.indexOfFirst { it.catId == catFilter },
+                                    centerLabel = "总支出",
+                                    centerValue = money(totalAnim.value.toLong()),
+                                    onSliceClick = { index ->
+                                        legend.getOrNull(index)?.let { row ->
+                                            onFilterChange(if (catFilter == row.catId) "" else row.catId)
+                                        }
+                                    },
+                                    modifier = Modifier.width(150.dp),
+                                    chartSize = 150.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    if (legend.isEmpty()) {
+                                        Text(
+                                            "这个时间段还没有支出记录", fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    legend.forEach { row ->
+                                        LegendItemCompact(
+                                            cat = catMap[row.catId],
+                                            amount = row.amount,
+                                            total = legendTotal,
+                                            selected = catFilter == row.catId,
+                                            color = palFor(cats, row.catId),
+                                            onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             DonutChart(
                                 slices = legend.map { palFor(cats, it.catId) to (if (legendTotal > 0) it.amount.toFloat() / legendTotal.toFloat() else 0f) },
@@ -541,6 +580,87 @@ private fun HomePage(
     }
 }
 
+
+/** 摘要卡右上角的布局切换按钮：图标显示切换后的排布方式 */
+@Composable
+private fun LayoutToggleButton(side: Boolean, onClick: () -> Unit) {
+    val fg = MaterialTheme.colorScheme.primary
+    val sub = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+    Box(
+        Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (side) {
+            // 当前是左右布局 → 图标提示可切回上下
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(15.dp, 7.dp).clip(RoundedCornerShape(2.dp)).background(fg))
+                Box(Modifier.size(15.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub))
+                Box(Modifier.size(15.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub))
+            }
+        } else {
+            // 当前是上下布局 → 图标提示可切成左右
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(8.dp, 14.dp).clip(RoundedCornerShape(2.dp)).background(fg))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(3) { Box(Modifier.size(6.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub)) }
+                }
+            }
+        }
+    }
+}
+
+/** 左右布局里的紧凑分类行：名称在上，金额与占比在下 */
+@Composable
+private fun LegendItemCompact(
+    cat: Category?,
+    amount: Long,
+    total: Long,
+    selected: Boolean,
+    color: Color,
+    onClick: () -> Unit
+) {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(amount) {
+        anim.snapTo(0f)
+        anim.animateTo(amount.toFloat(), tween(500, easing = FastOutSlowInEasing))
+    }
+    val shown = anim.value.toLong()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                (cat?.icon ?: "") + " " + (cat?.name ?: "未知"),
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(1.dp))
+        Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(money(shown), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                String.format(java.util.Locale.CHINA, "%.1f%%", if (total > 0) shown * 100.0 / total else 0.0),
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
 /** 分类行：金额和占比从 0 滚上来，按索引错开一点，切换时间段时有节奏感 */
 @Composable
@@ -768,7 +888,9 @@ fun DonutChart(
     centerLabel: String,
     centerValue: String,
     onSliceClick: (Int) -> Unit,
-    selectedIndex: Int = -1
+    selectedIndex: Int = -1,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    chartSize: androidx.compose.ui.unit.Dp = 190.dp
 ) {
     val track = MaterialTheme.colorScheme.outline
     // 进场只扫入一次；之后数据变化只让各扇区平滑伸缩，不再从 0 重扫（否则看着像转了好几圈）
@@ -783,10 +905,10 @@ fun DonutChart(
             label = "sliceShare"
         ).value
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(
             modifier = Modifier
-                .size(190.dp)
+                .size(chartSize)
                 .pointerInput(slices) {
                     detectTapGestures { off ->
                         val cx = size.width / 2f
