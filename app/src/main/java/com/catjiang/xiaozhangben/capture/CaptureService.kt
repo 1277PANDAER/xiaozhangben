@@ -101,6 +101,8 @@ class CaptureService : NotificationListenerService() {
         if (ts <= 0L || ts > System.currentTimeMillis() + 60_000L) ts = sbn.postTime
         // 补捞窗口：原先 30 分钟会漏掉被冻结几小时的通知，放宽到 12 小时
         if (fromSweep && System.currentTimeMillis() - ts > 12 * 3600_000L) return
+        // 诊断：先把「确实收到了通知」记下来，用来区分「根本没收到」和「收到了但没识别」
+        if (!selfTest && !fromSweep) log("收到 " + channelOf(pkg) + " | " + redact(title))
         val sig = "$pkg|${sbn.key}|$ts"
         scope.launch {
             try {

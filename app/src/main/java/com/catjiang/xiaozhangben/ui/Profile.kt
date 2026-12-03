@@ -301,8 +301,7 @@ fun ProfileScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChip("收入 " + money(totalIncome), Color(0xFF10B981))
-                    PillChip("支出 " + money(totalExpense), MaterialTheme.colorScheme.error)
+                    PillChip("总支出 " + money(totalExpense), MaterialTheme.colorScheme.error)
                 }
             }
         }

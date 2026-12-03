@@ -428,7 +428,6 @@ private fun HomePage(
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 StatCell("支出", money(totalAnim.value.toLong()), MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                                StatCell("收入", money(incomeAnim.value.toLong()), Color(0xFF10B981), Modifier.weight(1f))
                                 StatCell(
                                     "结余", money(balanceAnim.value.toLong()),
                                     if (incomeTotal - expenseTotal >= 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
