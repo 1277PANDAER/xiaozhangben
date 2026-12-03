@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -381,22 +382,39 @@ private fun HomePage(
                                 onApply = onCustomApply
                             )
                         } else if (sideLayout) {
-                            // 左右布局：左饼图、右分类（分类名在上、金额在下）
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                DonutChart(
-                                    slices = legend.map { palFor(cats, it.catId) to (if (legendTotal > 0) it.amount.toFloat() / legendTotal.toFloat() else 0f) },
-                                    selectedIndex = legend.indexOfFirst { it.catId == catFilter },
-                                    centerLabel = "总支出",
-                                    centerValue = money(totalAnim.value.toLong()),
-                                    onSliceClick = { index ->
-                                        legend.getOrNull(index)?.let { row ->
-                                            onFilterChange(if (catFilter == row.catId) "" else row.catId)
-                                        }
-                                    },
-                                    modifier = Modifier.width(150.dp),
-                                    chartSize = 150.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
+                            // 左右布局：左侧总支出 + 竖向 100% 堆叠柱（高度与右侧分类列表对齐），右侧分类
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(
+                                    Modifier.width(104.dp).fillMaxHeight(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        "总支出", fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        money(totalAnim.value.toLong()),
+                                        fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    if (legend.isEmpty()) {
+                                        Spacer(Modifier.weight(1f))
+                                    } else {
+                                        VerticalShareBar(
+                                            slices = legend.map { row ->
+                                                palFor(cats, row.catId) to (if (legendTotal > 0) row.amount.toFloat() / legendTotal.toFloat() else 0f)
+                                            },
+                                            selectedIndex = legend.indexOfFirst { it.catId == catFilter },
+                                            modifier = Modifier.weight(1f).width(56.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     if (legend.isEmpty()) {
                                         Text(
@@ -580,6 +598,39 @@ private fun HomePage(
     }
 }
 
+
+/**
+ * 竖向 100% 堆叠柱：每段高度 = 该分类占比，合计正好 100%。
+ * 左右布局下替代饼图——分类多时饼图在窄栏里看不清，竖柱还能和右侧列表同高对齐。
+ */
+@Composable
+private fun VerticalShareBar(
+    slices: List<Pair<Color, Float>>,
+    selectedIndex: Int = -1,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    ) {
+        slices.forEachIndexed { i, (color, share) ->
+            val animated by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = share.coerceAtLeast(0f),
+                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                label = "vbarShare"
+            )
+            if (animated > 0.001f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(animated.coerceAtLeast(0.0001f))
+                        .background(if (selectedIndex >= 0 && i != selectedIndex) color.copy(alpha = 0.25f) else color)
+                )
+            }
+        }
+    }
+}
 
 /** 摘要卡右上角的布局切换按钮：图标显示切换后的排布方式 */
 @Composable
