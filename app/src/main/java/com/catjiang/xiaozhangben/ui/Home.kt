@@ -343,13 +343,18 @@ private fun HomePage(
     val inRange = remember(txs, rangeKey, customStart, customEnd, nowTick) {
         if (searchOn) emptyList() else txs.filter { it.at in start..end }
     }
+    // 支出 / 收入 分开统计；账单列表两者都显示
+    val expenseInRange = remember(inRange) { inRange.filter { it.type == 0 } }
+    val incomeInRange = remember(inRange) { inRange.filter { it.type == 1 } }
+    val expenseTotal = remember(expenseInRange) { expenseInRange.sumOf { it.amount } }
+    val incomeTotal = remember(incomeInRange) { incomeInRange.sumOf { it.amount } }
     val shown = remember(inRange, catFilter) {
         if (catFilter.isNotEmpty()) inRange.filter { it.catId == catFilter } else inRange
     }
     // 环形图与图例始终展示整段时间范围的全部分类：保留全局比例，
     // 筛选分类只做两件事——高亮该扇区、把下方账单列表过滤掉
-    val legend = remember(inRange) {
-        inRange.groupBy { it.catId }
+    val legend = remember(expenseInRange) {
+        expenseInRange.groupBy { it.catId }
             .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
             .sortedByDescending { it.amount }
     }
@@ -361,6 +366,16 @@ private fun HomePage(
     LaunchedEffect(searchOn, rangeKey, catFilter, total) {
         totalAnim.snapTo(0f)
         totalAnim.animateTo(total.toFloat(), tween(700, easing = FastOutSlowInEasing))
+    }
+    val incomeAnim = remember { Animatable(0f) }
+    LaunchedEffect(searchOn, rangeKey, catFilter, incomeTotal) {
+        incomeAnim.snapTo(0f)
+        incomeAnim.animateTo(incomeTotal.toFloat(), tween(700, easing = FastOutSlowInEasing))
+    }
+    val balanceAnim = remember { Animatable(0f) }
+    LaunchedEffect(searchOn, rangeKey, catFilter, incomeTotal, expenseTotal) {
+        balanceAnim.snapTo(0f)
+        balanceAnim.animateTo((incomeTotal - expenseTotal).toFloat(), tween(700, easing = FastOutSlowInEasing))
     }
 
     val listTxs = if (searchOn) searchHits else shown
@@ -408,6 +423,18 @@ private fun HomePage(
                                 }
                             }
                             LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
+                        }
+                        if (!searchOn) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatCell("支出", money(totalAnim.value.toLong()), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                                StatCell("收入", money(incomeAnim.value.toLong()), Color(0xFF10B981), Modifier.weight(1f))
+                                StatCell(
+                                    "结余", money(balanceAnim.value.toLong()),
+                                    if (incomeTotal - expenseTotal >= 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                    Modifier.weight(1f)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(10.dp))
                         if (rangeKey == "custom" && customOpen) {
@@ -586,7 +613,12 @@ private fun HomePage(
                 item(key = "h$day") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(dayLabel(day), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("支出 " + money(list.sumOf { it.amount }), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val dayExp = list.filter { it.type == 0 }.sumOf { it.amount }
+                        val dayInc = list.filter { it.type == 1 }.sumOf { it.amount }
+                        Text(
+                            "支出 " + money(dayExp) + if (dayInc > 0) " · 收入 " + money(dayInc) else "",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 item(key = "c$day") {
@@ -663,6 +695,21 @@ private fun VerticalShareBar(
                 )
             }
         }
+    }
+}
+
+/** 摘要卡里的三栏小指标：支出 / 收入 / 结余 */
+@Composable
+private fun StatCell(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.08f))
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
     }
 }
 
@@ -1133,6 +1180,11 @@ fun TxRow(t: Tx, cat: Category?, textColor: Color, subColor: Color, showDate: Bo
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Text("-" + money(t.amount), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+        val income = t.type == 1
+        Text(
+            (if (income) "+" else "-") + money(t.amount),
+            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            color = if (income) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+        )
     }
 }

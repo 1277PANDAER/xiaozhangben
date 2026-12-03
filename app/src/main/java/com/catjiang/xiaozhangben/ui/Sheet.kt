@@ -126,6 +126,7 @@ fun AddEditSheet(
     var amountInput by remember { mutableStateOf(if (editing != null && editing.amount > 0) inputFromCents(editing.amount) else "") }
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    var type by remember { mutableIntStateOf(editing?.type ?: 0) }
     var catId by remember { mutableStateOf(editing?.catId ?: "") }
     var dateYmd by remember { mutableLongStateOf(if (editing != null) dayStart(editing.at) else dayStart(openedAt)) }
     var h by remember { mutableIntStateOf(if (editing != null) hourOf(editing.at) else hourOf(openedAt)) }
@@ -144,10 +145,43 @@ fun AddEditSheet(
                 .imePadding()
                 .padding(bottom = 20.dp)
         ) {
-            Text(
-                if (editing == null) "记一笔" else "编辑账单",
-                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (editing == null) "记一笔" else "编辑账单",
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f)
+                )
+                if (editing == null) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(3.dp)
+                    ) {
+                        listOf(0 to "支出", 1 to "收入").forEach { (v, label) ->
+                            val on = type == v
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .clickable {
+                                        if (type != v) {
+                                            type = v
+                                            catId = ""
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    label, fontSize = 12.sp,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -194,7 +228,7 @@ fun AddEditSheet(
 
             Text("选择分类", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            cats.chunked(4).forEach { row ->
+            cats.filter { it.kind == type }.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { c ->
                         val on = c.id == catId
@@ -267,9 +301,9 @@ fun AddEditSheet(
                     if (catId.isEmpty()) { Toast.makeText(ctx, "请选择分类", Toast.LENGTH_SHORT).show(); return@Button }
                     val occurred = combine(dateYmd, h, m, s)
                     if (editing != null) {
-                        vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred))
+                        vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type))
                     } else {
-                        vm.addTx(catId, amount, note.trim(), occurred)
+                        vm.addTx(catId, amount, note.trim(), occurred, type)
                     }
                     onDismiss()
                 },

@@ -49,7 +49,9 @@ data class Category(
     val sort: Int = 0,
     // 云同步用：updatedAt 参与冲突判定（大者胜），deletedAt 做墓碑（软删除）
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0L,
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    // kind：0=支出分类（历史数据默认），1=收入分类
+    @ColumnInfo(defaultValue = "0") val kind: Int = 0
 )
 
 @Entity(tableName = "transactions", indices = [Index(value = ["uid"], unique = true)])
@@ -65,7 +67,9 @@ data class Tx(
     // uid：跨设备的稳定身份（本机 id 仍是自增主键，不动 UI/DAO 调用）
     @ColumnInfo(defaultValue = "") val uid: String = newUid(),
     // deletedAt：软删除时间戳。非空=已删除，界面过滤掉，同步时作为墓碑上传
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    // type：0=支出（历史数据默认），1=收入
+    @ColumnInfo(defaultValue = "0") val type: Int = 0
 )
 
 /** 生成跨设备唯一 id。不用 java.util.UUID 是为了避免额外 import 冲突。 */
@@ -101,6 +105,9 @@ interface AppDao {
 
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun catCount(): Int
+
+    @Query("SELECT COUNT(*) FROM categories WHERE kind = :kind AND deletedAt IS NULL")
+    suspend fun catCountOfKind(kind: Int): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCats(list: List<Category>)
@@ -161,7 +168,7 @@ interface AppDao {
     suspend fun pruneSignals(before: Long)
 }
 
-@Database(entities = [Category::class, Tx::class, Pending::class, Signal::class], version = 4, exportSchema = true)
+@Database(entities = [Category::class, Tx::class, Pending::class, Signal::class], version = 5, exportSchema = true)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -201,9 +208,17 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        // v5：加「收入」支持。type/kind 都追加在表尾，与实体字段顺序一致
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `type` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `categories` ADD COLUMN `kind` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "xzb.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { inst = it }
         }
@@ -220,6 +235,15 @@ object Defaults {
         Category("e6", "交通", emo(0x1F68C), false, 5),
         Category("e7", "医疗", emo(0x1F48A), false, 6),
         Category("e8", "其他", emo(0x1F4E6), true, 7)
+    )
+
+    /** 内置收入分类（首次启动 / 升级后自动补齐） */
+    val incomeCategories = listOf(
+        Category("i1", "工资", emo(0x1F4B0), false, 0, kind = 1),
+        Category("i2", "红包", emo(0x1F9E7), false, 1, kind = 1),
+        Category("i3", "兼职", emo(0x1F4BC), false, 2, kind = 1),
+        Category("i4", "退款", emo(0x21A9, 0xFE0F), false, 3, kind = 1),
+        Category("i9", "其他收入", emo(0x1F4E5), true, 9, kind = 1)
     )
 
     val emojiChoices = listOf(
@@ -339,7 +363,9 @@ data class BackupTx(
     val updated: Long? = null,
     val src: Int = 0,
     /** 跨设备唯一标识；旧备份没有这个字段，导入时按 at+amount+note 生成稳定指纹 */
-    val uid: String = ""
+    val uid: String = "",
+    /** 0=支出 1=收入；旧备份默认支出 */
+    val type: Int = 0
 )
 
 @Serializable
@@ -357,12 +383,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pendings = dao.pendingFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
-        viewModelScope.launch { if (dao.catCount() == 0) dao.insertCats(Defaults.categories) }
+        viewModelScope.launch {
+            if (dao.catCount() == 0) dao.insertCats(Defaults.categories)
+            // 升级上来的老库没有收入分类，补一份
+            if (dao.catCountOfKind(1) == 0) dao.insertCats(Defaults.incomeCategories)
+        }
     }
 
-    fun addTx(catId: String, amount: Long, note: String, at: Long) {
+    fun addTx(catId: String, amount: Long, note: String, at: Long, type: Int = 0) {
         viewModelScope.launch {
-            dao.insertTx(Tx(catId = catId, amount = amount, note = note, at = at, created = System.currentTimeMillis(), updated = null))
+            dao.insertTx(
+                Tx(
+                    catId = catId, amount = amount, note = note, at = at,
+                    created = System.currentTimeMillis(), updated = null, type = type
+                )
+            )
         }
     }
 
@@ -456,7 +491,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val b = Backup(
             exportedAt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date()),
             categories = cats.value.map { BackupCat(it.id, it.name, it.icon, it.locked, it.sort) },
-            transactions = txs.value.map { BackupTx(it.id, it.catId, it.amount, it.note, it.at, it.created, it.updated, it.src, it.uid) }
+            transactions = txs.value.map { BackupTx(it.id, it.catId, it.amount, it.note, it.at, it.created, it.updated, it.src, it.uid, it.type) }
         )
         return json.encodeToString(Backup.serializer(), b)
     }

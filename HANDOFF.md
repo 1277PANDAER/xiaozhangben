@@ -728,3 +728,23 @@ create table if not exists public.cat (
 
 **验证（Find X8）**：拖 12% → 回弹原页；拖 23% → 直接落到下一页；拖账单行 → 只展开「编辑/删除」，板块不变；拖动中途截图可见两页同时露出（跟手）。
 
+## 46. v1.8.0（2026-12-03）— 收入 + 结余
+
+**需求**：原来只有支出，要能记收入并看到剩余金额。
+
+**数据层（Room v4 → v5）**
+- `transactions.type`（0 支出 / 1 收入，默认 0）、`categories.kind`（0 支出 / 1 收入，默认 0），**都追加在表尾**，与实体字段声明顺序一致，`ALTER TABLE ... ADD COLUMN` 即可。
+- `MIGRATION_4_5` 只做两条 ALTER；内置收入分类（i1 工资 / i2 红包 / i3 兼职 / i4 退款 / i9 其他收入）**不在 SQL 里写死 emoji**，改由 `AppViewModel.init` 检测 `catCountOfKind(1) == 0` 时插入 `Defaults.incomeCategories`（避开「Kotlin/SQL 里写 emoji 字面量会损坏」的老坑）。
+- `BackupTx.type` 跟随导出/导入；`mergeBackup` 透传 type。
+
+**UI**
+- `Sheet.kt`：标题行右侧加「支出 / 收入」胶囊切换，切换时清空已选分类；分类网格按 `kind` 过滤；保存带 type。
+- `Home.kt`：`inRange` 拆 `expenseInRange` / `incomeInRange`；统计卡加三栏 `StatCell(支出/收入/结余)`，各自 0→目标值动画；`legend` 改用 `expenseInRange`（环形图只算支出）；`TxRow` 按 type 显示 `+¥` 绿色 / `-¥` 红色；每天小计显示「支出 … · 收入 …」。
+
+**验证（魅族 20 Pro，升级前 v4 / 215 笔）**
+- 覆盖安装后 `user_version = 5`、笔数仍 215、崩溃 0；收入分类 5 条自动补齐。
+- 记一笔切到「收入」→ 选工资 → 输入 3000 → 保存：卡片变 支出 ¥145.6 / 收入 ¥3000 / 结余 ¥2854.4；列表该行绿色 `+¥3000`，当天小计「支出 ¥15.9 · 收入 ¥3000」。
+- 验证完成后已把这条测试收入从 App 内删除，统计回到 收入 ¥0。
+
+**未做（后续再说）**：期初余额 / 月预算 / 自动识别收款通知为收入 / 分类管理里新建收入分类（目前新建一律是支出分类）。
+
