@@ -1,8 +1,11 @@
 package com.catjiang.xiaozhangben.ui
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +59,8 @@ import com.catjiang.xiaozhangben.BuildConfig
 import com.catjiang.xiaozhangben.capture.CaptureService
 import com.catjiang.xiaozhangben.data.AppViewModel
 import com.catjiang.xiaozhangben.data.emo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private val avatarChoices = listOf(
@@ -99,6 +106,33 @@ fun ProfileScreen(
     var editProfile by remember { mutableStateOf(false) }
     var nick by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf("") }
+
+    var avatarPath by remember { mutableStateOf(settings.avatarPath) }
+    val avatarFile = remember(settings.avatarPath) {
+        settings.avatarPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
+    }
+    val avatarBitmap = remember(avatarFile?.path, avatarFile?.lastModified()) {
+        avatarFile?.let { decodeAvatar(it, 256) }
+    }
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val f = java.io.File(ctx.filesDir, "avatar.jpg")
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            f.outputStream().use { out -> input.copyTo(out) }
+                        }
+                    }
+                    avatarPath = f.absolutePath
+                    vm.setAvatarPath(f.absolutePath)
+                    Toast.makeText(ctx, "头像已更新", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "读取图片失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     // 抓取状态
     var permOn by remember { mutableStateOf(CaptureService.listenerEnabled(ctx)) }
@@ -188,7 +222,16 @@ fun ProfileScreen(
                             .background(MaterialTheme.colorScheme.surface),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(settings.avatar.ifBlank { emo(0x1F431) }, fontSize = 28.sp)
+                        if (avatarBitmap != null) {
+                            Image(
+                                bitmap = avatarBitmap.asImageBitmap(),
+                                contentDescription = "头像",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(settings.avatar.ifBlank { emo(0x1F431) }, fontSize = 28.sp)
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -342,7 +385,21 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("头像", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("头像", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            pickAvatar.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }) { Text("从相册选择", fontSize = 12.sp) }
+                        if (settings.avatarPath.isNotBlank()) {
+                            TextButton(onClick = {
+                                vm.setAvatarPath("")
+                                avatarPath = ""
+                            }) { Text("用表情", fontSize = 12.sp) }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     avatarChoices.distinct().chunked(8).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -476,6 +533,18 @@ private fun longestStreak(days: List<Long>): Int {
         if (cur > best) best = cur
     }
     return best
+}
+
+/** 相册头像解码：按 2 的幂降采样，避免大图 OOM */
+private fun decodeAvatar(f: java.io.File, max: Int): android.graphics.Bitmap? = try {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, opts)
+    var sample = 1
+    while (opts.outWidth / sample > max * 2) sample *= 2
+    val real = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeFile(f.path, real)
+} catch (e: Exception) {
+    null
 }
 
 private fun fmtMonth(ts: Long): String {

@@ -762,3 +762,13 @@ create table if not exists public.cat (
 
 **验证（魅族 20 Pro）**：214 笔 → 总笔数 214 / 记账 72 天 / 最长连续 58 天 / 日均 ¥77.34 / 本月结余 -¥145.6；编辑昵称存为 `Meow` 后卡片立即更新，清空后回到默认「账本主人」；两排胶囊与状态卡排版正常无挤压。
 
+## 48. v1.8.2（2026-12-03）— 相册头像 / 分类分栏 / 记一笔滑动切换
+
+1. **相册头像**：`ActivityResultContracts.PickVisualMedia`（系统照片选择器，无需读写权限），选中后把图片复制到 `filesDir/avatar.jpg`，路径存 DataStore `profile_avatar_path`。显示时用 `BitmapFactory` 按 2 的幂降采样（上限 256px）避免 OOM；有图优先显示图，否则回退 emoji。编辑弹窗里有「从相册选择」和「用表情」两个入口。
+2. **分类管理分栏**：`CategoriesScreen` 顶部加「支出 / 收入」胶囊，列表按 `cat.kind` 过滤；`CategoryDialog` 新增「归属」选择，`vm.addCat(name, icon, kind)`；新分类的 sort 按同 kind 内递增。
+3. **记一笔滑动切换**：弹窗内容 Column 上挂 `detectHorizontalDragGestures`，滑动超过 56dp 就在支出/收入间切换（编辑已有账单时不启用）；分类网格换成 `AnimatedContent(targetState = type)`，根据方向左右滑入滑出 + 淡入淡出（260ms）。提示文案改为「选择分类 · 左右滑动切换支出/收入」。
+
+**踩坑**：`detectHorizontalDragGestures` 是 `PointerInputScope` 的扩展函数，**不能用全限定名调用**（`androidx.compose.foundation.gestures.detectHorizontalDragGestures(...)` 会 Unresolved），必须 import 后直接调用。
+
+**验证（魅族 20 Pro）**：编辑资料 → 从相册选择 → 系统照片选择器打开 → 选一张 → 头像变成该照片且不变形；分类管理切「收入」显示 工资/红包/兼职/退款/其他收入；记一笔左滑切到收入（工资/红包），右滑回支出（吃饭/零食）。
+

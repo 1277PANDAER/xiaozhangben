@@ -264,6 +264,7 @@ class SettingsStore(private val ctx: Context) {
     private val ORIENT = stringPreferencesKey("screen_orientation")
     private val NICK = stringPreferencesKey("profile_nick")
     private val AVATAR = stringPreferencesKey("profile_avatar")
+    private val AVATAR_PATH = stringPreferencesKey("profile_avatar_path")
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
@@ -277,7 +278,8 @@ class SettingsStore(private val ctx: Context) {
             style = it[STYLE] ?: "default",
             orientation = it[ORIENT] ?: "portrait",
             nick = it[NICK] ?: "",
-            avatar = it[AVATAR] ?: ""
+            avatar = it[AVATAR] ?: "",
+            avatarPath = it[AVATAR_PATH] ?: ""
         )
     }
 
@@ -291,6 +293,7 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setOrientation(v: String) { ctx.dataStore.edit { it[ORIENT] = v } }
     suspend fun setNick(v: String) { ctx.dataStore.edit { it[NICK] = v } }
     suspend fun setAvatar(v: String) { ctx.dataStore.edit { it[AVATAR] = v } }
+    suspend fun setAvatarPath(v: String) { ctx.dataStore.edit { it[AVATAR_PATH] = v } }
 }
 
 object CapturePrefs {
@@ -355,7 +358,9 @@ data class AppSettings(
     val orientation: String = "portrait",
     /** 昵称 / 头像 emoji（「我的」页） */
     val nick: String = "",
-    val avatar: String = ""
+    val avatar: String = "",
+    /** 相册头像的本地绝对路径（为空则用 emoji 头像） */
+    val avatarPath: String = ""
 )
 
 @Serializable
@@ -418,11 +423,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { dao.softDeleteTx(t.id, System.currentTimeMillis()) }
     }
 
-    fun addCat(name: String, icon: String) {
+    fun addCat(name: String, icon: String, kind: Int = 0) {
         viewModelScope.launch {
-            val next = (cats.value.maxOfOrNull { it.sort } ?: 0) + 1
+            val next = (cats.value.filter { it.kind == kind }.maxOfOrNull { it.sort } ?: 0) + 1
             val now = System.currentTimeMillis()
-            dao.insertCats(listOf(Category("c" + now, name, icon, false, next, updatedAt = now)))
+            dao.insertCats(listOf(Category("c" + now, name, icon, false, next, updatedAt = now, kind = kind)))
         }
     }
 
@@ -449,6 +454,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setOrientation(v: String) { viewModelScope.launch { store.setOrientation(v) } }
     fun setNick(v: String) { viewModelScope.launch { store.setNick(v) } }
     fun setAvatar(v: String) { viewModelScope.launch { store.setAvatar(v) } }
+    fun setAvatarPath(v: String) { viewModelScope.launch { store.setAvatarPath(v) } }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }

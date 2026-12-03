@@ -1,11 +1,13 @@
 package com.catjiang.xiaozhangben.ui
 
 import android.widget.Toast
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -137,11 +141,26 @@ fun AddEditSheet(
     var showDate by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
+    var swipeAcc by remember { mutableFloatStateOf(0f) }
+    val swipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val body: @Composable (Modifier) -> Unit = { outer ->
         Column(
             outer
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
+                .pointerInput(editing) {
+                    if (editing == null) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { swipeAcc = 0f },
+                            onDragCancel = { swipeAcc = 0f },
+                            onDragEnd = {
+                                if (swipeAcc <= -swipeThreshold && type == 0) { type = 1; catId = "" }
+                                else if (swipeAcc >= swipeThreshold && type == 1) { type = 0; catId = "" }
+                                swipeAcc = 0f
+                            }
+                        ) { _, drag -> swipeAcc += drag }
+                    }
+                }
                 .imePadding()
                 .padding(bottom = 20.dp)
         ) {
@@ -226,9 +245,24 @@ fun AddEditSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Spacer(Modifier.height(12.dp))
 
-            Text("选择分类", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "选择分类 · 左右滑动切换支出/收入",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(Modifier.height(8.dp))
-            cats.filter { it.kind == type }.chunked(4).forEach { row ->
+            androidx.compose.animation.AnimatedContent(
+                targetState = type,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { it * dir } +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
+                        (androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(260)) { -it * dir } +
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)))
+                },
+                label = "typeSwitch"
+            ) { t ->
+            Column {
+            cats.filter { it.kind == t }.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { c ->
                         val on = c.id == catId
@@ -258,6 +292,8 @@ fun AddEditSheet(
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(10.dp))
+            }
+            }
             }
 
             Spacer(Modifier.height(2.dp))

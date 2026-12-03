@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -403,11 +404,38 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
     var editingCat by remember { mutableStateOf<Category?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Category?>(null) }
+    // 当前查看的分类类型：0 支出 / 1 收入（之前混在一起，分不清哪个属于哪边）
+    var kind by remember { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回") }
             Text("分类管理", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(3.dp)
+            ) {
+                listOf(0 to "支出", 1 to "收入").forEach { (v, label) ->
+                    val on = kind == v
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .clickable { kind = v }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            label, fontSize = 12.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -416,7 +444,15 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column {
-                        cats.forEachIndexed { i, c ->
+                        val list = cats.filter { it.kind == kind }
+                        if (list.isEmpty()) {
+                            Text(
+                                "还没有" + (if (kind == 1) "收入" else "支出") + "分类，点下面新增",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                        list.forEachIndexed { i, c ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                             SwipeRow(
                                 onEdit = { editingCat = c },
@@ -465,10 +501,11 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
     if (adding || editingCat != null) {
         CategoryDialog(
             initial = editingCat,
+            defaultKind = kind,
             onDismiss = { adding = false; editingCat = null },
-            onSave = { name, icon ->
+            onSave = { name, icon, k ->
                 val e = editingCat
-                if (e == null) vm.addCat(name, icon) else vm.saveCat(e.copy(name = name, icon = icon))
+                if (e == null) vm.addCat(name, icon, k) else vm.saveCat(e.copy(name = name, icon = icon, kind = k))
                 adding = false
                 editingCat = null
             }
@@ -489,9 +526,15 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
 }
 
 @Composable
-fun CategoryDialog(initial: Category?, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+fun CategoryDialog(
+    initial: Category?,
+    defaultKind: Int = 0,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int) -> Unit
+) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var icon by remember { mutableStateOf(initial?.icon ?: Defaults.emojiChoices[15]) }
+    var catKind by remember { mutableIntStateOf(initial?.kind ?: defaultKind) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -506,6 +549,34 @@ fun CategoryDialog(initial: Category?, onDismiss: () -> Unit, onSave: (String, S
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("归属", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(10.dp))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(3.dp)
+                    ) {
+                        listOf(0 to "支出分类", 1 to "收入分类").forEach { (v, label) ->
+                            val on = catKind == v
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                    .clickable { catKind = v }
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    label, fontSize = 11.sp,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Defaults.emojiChoices.chunked(6).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -531,7 +602,7 @@ fun CategoryDialog(initial: Category?, onDismiss: () -> Unit, onSave: (String, S
         confirmButton = {
             TextButton(onClick = {
                 val n = name.trim()
-                if (n.isNotEmpty()) onSave(n, icon)
+                if (n.isNotEmpty()) onSave(n, icon, catKind)
             }) { Text(if (initial == null) "添加" else "保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
