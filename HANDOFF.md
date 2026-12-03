@@ -780,3 +780,9 @@ create table if not exists public.cat (
 
 验证：头像换成一张相册照片后，左上角头像与右下角水印为同一张图，水印足够淡且不压文字。
 
+## 50. v1.8.4 / v1.8.5（2026-12-03）— 头像背景铺满右半区
+
+- v1.8.4：把右下角小方块水印换成**右半区整幅虚化背景**：`Image` + `align(CenterEnd)` + `fillMaxHeight()` + `fillMaxWidth(0.66f)` + `blur(26.dp)` + `drawWithContent { drawRect(横向渐变, blendMode = DstIn) }` 做左淡右浓的遮罩（DstIn 会把渐变当 alpha 掩膜，比叠加半透明白色干净）。
+- v1.8.5：用户觉得太糊 → `blur` 26dp → 11dp、alpha 0.42 → 0.58、渐变中点从 0.45 调到 0.35 并提高不透明度。
+- 坑：`Modifier.fillMaxHeight()` 需要单独 import（`androidx.compose.foundation.layout.fillMaxHeight`），否则 Unresolved。
+

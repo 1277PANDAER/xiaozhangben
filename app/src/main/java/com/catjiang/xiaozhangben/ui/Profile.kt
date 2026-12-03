@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -203,18 +207,30 @@ fun ProfileScreen(
                     )
                 )
         ) {
-            // 贴纸感：右下角一张放大的头像水印（与头像同步：有相册照片就用照片）
+            // 贴纸感：卡片右半边铺一块「虚化 + 左淡右浓」的头像，与头像同步
             if (avatarBitmap != null) {
                 Image(
                     bitmap = avatarBitmap.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 10.dp, bottom = 2.dp)
-                        .size(118.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .graphicsLayer { alpha = 0.18f; rotationZ = -8f }
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.66f)
+                        .graphicsLayer { alpha = 0.58f }
+                        .blur(11.dp)
+                        .drawWithContent {
+                            drawContent()
+                            // 左侧渐隐，右侧保留，避免糊住文字区
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.35f to Color.Black.copy(alpha = 0.55f),
+                                    1.00f to Color.Black
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
                 )
             } else {
                 Text(
