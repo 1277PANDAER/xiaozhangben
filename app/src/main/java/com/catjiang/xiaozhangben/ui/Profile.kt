@@ -203,15 +203,29 @@ fun ProfileScreen(
                     )
                 )
         ) {
-            // 贴纸感：右下角一张放大的头像水印
-            Text(
-                settings.avatar.ifBlank { emo(0x1F431) },
-                fontSize = 108.sp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = 2.dp)
-                    .graphicsLayer { alpha = 0.16f; rotationZ = -8f }
-            )
+            // 贴纸感：右下角一张放大的头像水印（与头像同步：有相册照片就用照片）
+            if (avatarBitmap != null) {
+                Image(
+                    bitmap = avatarBitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 2.dp)
+                        .size(118.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .graphicsLayer { alpha = 0.18f; rotationZ = -8f }
+                )
+            } else {
+                Text(
+                    settings.avatar.ifBlank { emo(0x1F431) },
+                    fontSize = 108.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 2.dp)
+                        .graphicsLayer { alpha = 0.16f; rotationZ = -8f }
+                )
+            }
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
