@@ -262,6 +262,8 @@ class SettingsStore(private val ctx: Context) {
     private val ACCENT = stringPreferencesKey("accent")
     private val STYLE = stringPreferencesKey("ui_style")
     private val ORIENT = stringPreferencesKey("screen_orientation")
+    private val NICK = stringPreferencesKey("profile_nick")
+    private val AVATAR = stringPreferencesKey("profile_avatar")
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
@@ -273,7 +275,9 @@ class SettingsStore(private val ctx: Context) {
             lastCap = it[CapturePrefs.LAST] ?: 0L,
             guideSeen = it[CapturePrefs.GUIDE] ?: false,
             style = it[STYLE] ?: "default",
-            orientation = it[ORIENT] ?: "portrait"
+            orientation = it[ORIENT] ?: "portrait",
+            nick = it[NICK] ?: "",
+            avatar = it[AVATAR] ?: ""
         )
     }
 
@@ -285,6 +289,8 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setGuideSeen(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.GUIDE] = v } }
     suspend fun setStyle(v: String) { ctx.dataStore.edit { it[STYLE] = v } }
     suspend fun setOrientation(v: String) { ctx.dataStore.edit { it[ORIENT] = v } }
+    suspend fun setNick(v: String) { ctx.dataStore.edit { it[NICK] = v } }
+    suspend fun setAvatar(v: String) { ctx.dataStore.edit { it[AVATAR] = v } }
 }
 
 object CapturePrefs {
@@ -346,7 +352,10 @@ data class AppSettings(
     val guideSeen: Boolean = false,
     val style: String = "default",
     /** 屏幕方向："portrait" 固定竖屏（默认）/ "auto" 跟随系统 */
-    val orientation: String = "portrait"
+    val orientation: String = "portrait",
+    /** 昵称 / 头像 emoji（「我的」页） */
+    val nick: String = "",
+    val avatar: String = ""
 )
 
 @Serializable
@@ -438,6 +447,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setGuideSeen(v: Boolean) { viewModelScope.launch { store.setGuideSeen(v) } }
     fun setStyle(v: String) { viewModelScope.launch { store.setStyle(v) } }
     fun setOrientation(v: String) { viewModelScope.launch { store.setOrientation(v) } }
+    fun setNick(v: String) { viewModelScope.launch { store.setNick(v) } }
+    fun setAvatar(v: String) { viewModelScope.launch { store.setAvatar(v) } }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }

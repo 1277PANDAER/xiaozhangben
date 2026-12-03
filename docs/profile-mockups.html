@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#eef1f4;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;padding:28px 20px 40px}
+  .wrap{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+  .col{width:390px}
+  .tag{font-size:13px;color:#4a5568;margin:0 0 10px 4px;font-weight:700}
+  .tag span{font-weight:400;color:#8895a7}
+  .phone{width:390px;height:844px;border-radius:34px;overflow:hidden;box-shadow:0 18px 40px rgba(20,30,50,.16);background:#F3FBF8;position:relative}
+  .status{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:12px;color:#4a5a55}
+  /* 通用 */
+  .card{background:#fff;border-radius:20px;box-shadow:0 2px 10px rgba(30,60,50,.06)}
+  .muted{color:#8a9a95}
+  .row{display:flex;align-items:center}
+  .between{justify-content:space-between}
+  /* A */
+  .a-head{height:186px;background:linear-gradient(135deg,#57C2AE 0%,#3fa793 60%,#2f8d7c 100%);padding:0 22px;color:#fff}
+  .a-ava{width:64px;height:64px;border-radius:22px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:32px;border:2px solid rgba(255,255,255,.45)}
+  .a-name{font-size:19px;font-weight:800;letter-spacing:.3px}
+  .a-sub{font-size:11.5px;opacity:.88;margin-top:4px}
+  .badge{background:rgba(255,255,255,.2);border-radius:999px;padding:3px 9px;font-size:10.5px}
+  .a-body{padding:0 16px;margin-top:-58px;position:relative;z-index:2}
+  .a-asset{padding:16px 18px 14px}
+  .a-asset .lab{font-size:11px;color:#8a9a95;letter-spacing:.5px}
+  .a-asset .big{font-size:34px;font-weight:800;color:#20302c;letter-spacing:-.5px;margin-top:2px}
+  .a-asset .big small{font-size:15px;font-weight:700;margin-right:2px}
+  .io{display:flex;gap:10px;margin-top:12px}
+  .io .box{flex:1;background:#f5faf8;border-radius:12px;padding:9px 11px}
+  .io .box .k{font-size:10.5px;color:#8a9a95}
+  .io .box .v{font-size:15px;font-weight:700;margin-top:2px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+  .stat{background:#fff;border-radius:16px;padding:12px 10px;text-align:center;box-shadow:0 2px 10px rgba(30,60,50,.06)}
+  .stat .n{font-size:19px;font-weight:800;color:#20302c}
+  .stat .t{font-size:10.5px;color:#8a9a95;margin-top:3px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+  .fn{background:#fff;border-radius:18px;padding:12px 6px 10px;text-align:center;box-shadow:0 2px 10px rgba(30,60,50,.06)}
+  .fn .ic{width:38px;height:38px;border-radius:13px;background:#e7f6f1;display:flex;align-items:center;justify-content:center;font-size:18px;margin:0 auto 6px}
+  .fn .tx{font-size:10.5px;color:#4a5a55}
+  .setcard{margin-top:12px;overflow:hidden}
+  .setrow{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;font-size:13px;color:#2f3f3a}
+  .setrow+.setrow{border-top:1px solid #f1f5f3}
+  .setrow .r{font-size:11.5px;color:#9aa8a3}
+  .nav{position:absolute;bottom:0;left:0;right:0;height:74px;background:#fff;display:flex;align-items:center;justify-content:space-around;border-top:1px solid #eef3f0}
+  .nav .it{font-size:10px;color:#9aa8a3;text-align:center}
+  .nav .it.on{color:#3fa793;font-weight:700}
+  .nav .fab{width:52px;height:52px;border-radius:50%;background:#57C2AE;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;margin-top:-18px;box-shadow:0 8px 18px rgba(87,194,174,.45)}
+  /* B */
+  .b-wrap{padding:8px 16px 0}
+  .b-top{display:flex;align-items:center;gap:12px;padding:6px 2px 14px}
+  .b-ava{width:52px;height:52px;border-radius:50%;background:#ffe6c2;display:flex;align-items:center;justify-content:center;font-size:26px}
+  .b-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .tile{border-radius:18px;padding:14px;color:#fff}
+  .t1{background:linear-gradient(140deg,#ff8a7a,#f4665a)}
+  .t2{background:linear-gradient(140deg,#5ed3b8,#3aa88f)}
+  .tile .k{font-size:11px;opacity:.9}
+  .tile .v{font-size:22px;font-weight:800;margin-top:4px}
+  .b-balance{margin-top:10px;padding:16px;border-radius:18px;background:#fff;box-shadow:0 2px 10px rgba(30,60,50,.06)}
+  .b-balance .v{font-size:30px;font-weight:800;color:#20302c}
+  .bar{height:10px;border-radius:6px;background:#f0f4f2;overflow:hidden;margin-top:10px;display:flex}
+  .bar i{display:block;height:100%}
+  .b-stats{display:flex;justify-content:space-between;margin-top:12px;padding:12px 4px}
+  .b-stats div{text-align:center;flex:1}
+  .b-stats .n{font-size:16px;font-weight:800;color:#20302c}
+  .b-stats .t{font-size:10px;color:#8a9a95;margin-top:2px}
+  .b-fns{display:flex;gap:8px;margin-top:2px}
+  .b-fns .c{flex:1;background:#fff;border-radius:16px;padding:12px 4px;text-align:center;box-shadow:0 2px 8px rgba(30,60,50,.05)}
+  .b-fns .c .e{font-size:20px}
+  .b-fns .c .t{font-size:10px;color:#5a6a65;margin-top:4px}
+  /* C */
+  .c-wrap{padding:10px 16px 0}
+  .c-hero{border-radius:26px;padding:18px;background:linear-gradient(150deg,#fff3d6,#ffe3b8);position:relative;overflow:hidden}
+  .c-hero .cat{position:absolute;right:-6px;bottom:-10px;font-size:86px;opacity:.22}
+  .c-hero .who{display:flex;align-items:center;gap:10px}
+  .c-hero .ava{width:54px;height:54px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;box-shadow:0 4px 10px rgba(200,150,60,.2)}
+  .c-hero .nm{font-size:17px;font-weight:800;color:#4a3a1a}
+  .c-hero .sb{font-size:11px;color:#8a7350;margin-top:2px}
+  .c-money{margin-top:14px}
+  .c-money .k{font-size:11px;color:#8a7350}
+  .c-money .v{font-size:32px;font-weight:800;color:#3d2f12;letter-spacing:-.5px}
+  .c-chips{display:flex;gap:8px;margin-top:10px}
+  .chip{background:rgba(255,255,255,.75);border-radius:999px;padding:5px 11px;font-size:11px;color:#6b5730}
+  .c-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+  .c-box{border-radius:20px;padding:14px;background:#fff;box-shadow:0 2px 10px rgba(30,60,50,.06)}
+  .c-box .k{font-size:11px;color:#8a9a95}
+  .c-box .v{font-size:20px;font-weight:800;color:#20302c;margin-top:3px}
+  .c-box .s{font-size:10px;color:#9aa8a3;margin-top:2px}
+  .c-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .pill{background:#fff;border-radius:14px;padding:9px 12px;font-size:11.5px;color:#3d4a45;box-shadow:0 2px 8px rgba(30,60,50,.05)}
+</style></head><body>
+<div class="wrap">
+
+  <!-- A -->
+  <div class="col">
+    <p class="tag">A · 资产优先 <span>（渐变头图 + 大数字 + 宫格）</span></p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>··· 5G ▮</span></div>
+      <div class="a-head">
+        <div class="row" style="padding-top:8px">
+          <div class="a-ava">🐱</div>
+          <div style="margin-left:14px">
+            <div class="a-name">喵喵05182</div>
+            <div class="a-sub">记账 87 天 · 连续 5 天</div>
+          </div>
+          <div style="margin-left:auto"><span class="badge">编辑资料</span></div>
+        </div>
+      </div>
+      <div class="a-body">
+        <div class="card a-asset">
+          <div class="lab">剩余资产</div>
+          <div class="big"><small>¥</small>2,854.40</div>
+          <div class="io">
+            <div class="box"><div class="k">总收入</div><div class="v" style="color:#3aa88f">+¥12,000.00</div></div>
+            <div class="box"><div class="k">总支出</div><div class="v" style="color:#e0574c">-¥9,145.60</div></div>
+          </div>
+        </div>
+        <div class="grid3">
+          <div class="stat"><div class="n">215</div><div class="t">总笔数</div></div>
+          <div class="stat"><div class="n">87</div><div class="t">记账天数</div></div>
+          <div class="stat"><div class="n">¥105</div><div class="t">日均支出</div></div>
+        </div>
+        <div class="grid4">
+          <div class="fn"><div class="ic">📊</div><div class="tx">分类</div></div>
+          <div class="fn"><div class="ic">📤</div><div class="tx">导出</div></div>
+          <div class="fn"><div class="ic">📥</div><div class="tx">导入</div></div>
+          <div class="fn"><div class="ic">🎨</div><div class="tx">主题</div></div>
+        </div>
+        <div class="card setcard">
+          <div class="setrow"><span>🤖 自动抓取</span><span class="r">已开启 ›</span></div>
+          <div class="setrow"><span>📱 屏幕方向</span><span class="r">固定竖屏 ›</span></div>
+          <div class="setrow"><span>ℹ️ 关于小账本</span><span class="r">v1.8.0 ›</span></div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="it">🏠<br>主页</div><div class="fab">＋</div><div class="it on">👤<br>我的</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="col">
+    <p class="tag">B · 仪表盘 <span>（收支双卡 + 占比条 + 圆形功能）</span></p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>··· 5G ▮</span></div>
+      <div class="b-wrap">
+        <div class="b-top">
+          <div class="b-ava">🐱</div>
+          <div>
+            <div style="font-size:17px;font-weight:800;color:#20302c">喵喵05182</div>
+            <div style="font-size:11px;color:#8a9a95;margin-top:2px">已坚持记账 87 天 · 连续 5 天</div>
+          </div>
+        </div>
+        <div class="b-tiles">
+          <div class="tile t1"><div class="k">总支出</div><div class="v">¥9,145.60</div></div>
+          <div class="tile t2"><div class="k">总收入</div><div class="v">¥12,000.00</div></div>
+        </div>
+        <div class="b-balance">
+          <div class="k muted" style="font-size:11px">剩余资产</div>
+          <div class="v">¥2,854.40</div>
+          <div class="bar"><i style="width:76%;background:#f4665a"></i><i style="width:24%;background:#3aa88f"></i></div>
+          <div class="row between" style="margin-top:6px;font-size:10px;color:#9aa8a3"><span>支出 76%</span><span>结余 24%</span></div>
+        </div>
+        <div class="b-stats">
+          <div><div class="n">215</div><div class="t">总笔数</div></div>
+          <div><div class="n">87</div><div class="t">记账天数</div></div>
+          <div><div class="n">¥105</div><div class="t">日均</div></div>
+          <div><div class="n">2026.3</div><div class="t">第一笔</div></div>
+        </div>
+        <div class="b-fns">
+          <div class="c"><div class="e">📊</div><div class="t">分类</div></div>
+          <div class="c"><div class="e">📤</div><div class="t">导出</div></div>
+          <div class="c"><div class="e">📥</div><div class="t">导入</div></div>
+          <div class="c"><div class="e">🎨</div><div class="t">主题</div></div>
+          <div class="c"><div class="e">⚙️</div><div class="t">更多</div></div>
+        </div>
+        <div class="card setcard" style="margin-top:14px">
+          <div class="setrow"><span>🤖 自动抓取</span><span class="r">已开启 ›</span></div>
+          <div class="setrow"><span>ℹ️ 关于小账本</span><span class="r">v1.8.0 ›</span></div>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="it">🏠<br>主页</div><div class="fab">＋</div><div class="it on">👤<br>我的</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="col">
+    <p class="tag">C · 贴纸卡片 <span>（暖色主视觉 + 大数字 + 胶囊入口）</span></p>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>··· 5G ▮</span></div>
+      <div class="c-wrap">
+        <div class="c-hero">
+          <div class="cat">🐈</div>
+          <div class="who">
+            <div class="ava">🐱</div>
+            <div>
+              <div class="nm">喵喵05182</div>
+              <div class="sb">记账 87 天 · 连续 5 天</div>
+            </div>
+          </div>
+          <div class="c-money">
+            <div class="k">剩余资产</div>
+            <div class="v">¥2,854.40</div>
+          </div>
+          <div class="c-chips">
+            <span class="chip">收入 ¥12,000</span>
+            <span class="chip">支出 ¥9,145.60</span>
+          </div>
+        </div>
+        <div class="c-grid">
+          <div class="c-box"><div class="k">总笔数</div><div class="v">215</div><div class="s">从 2026.3 记起</div></div>
+          <div class="c-box"><div class="k">记账天数</div><div class="v">87 天</div><div class="s">最长连续 12 天</div></div>
+          <div class="c-box"><div class="k">日均支出</div><div class="v">¥105</div><div class="s">本月 ¥98</div></div>
+          <div class="c-box"><div class="k">本月结余</div><div class="v">-¥145.60</div><div class="s">收入 ¥0</div></div>
+        </div>
+        <div class="c-pills">
+          <span class="pill">📊 分类管理</span>
+          <span class="pill">📤 导出</span>
+          <span class="pill">📥 导入</span>
+          <span class="pill">🎨 换主题</span>
+          <span class="pill">📱 屏幕方向</span>
+          <span class="pill">🤖 自动抓取</span>
+          <span class="pill">ℹ️ 关于</span>
+        </div>
+      </div>
+      <div class="nav">
+        <div class="it">🏠<br>主页</div><div class="fab">＋</div><div class="it on">👤<br>我的</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body></html>

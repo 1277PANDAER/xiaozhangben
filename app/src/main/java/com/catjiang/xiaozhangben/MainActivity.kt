@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -222,14 +223,13 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                             }
                             com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "settings") { tint ->
                                 Icon(
-                                    Icons.Filled.Settings,
-                                    contentDescription = "设置",
-                                    tint = tint,
-                                    modifier = Modifier.graphicsLayer { rotationZ = rot.value }
+                                    Icons.Filled.Person,
+                                    contentDescription = "我的",
+                                    tint = tint
                                 )
                             }
                         },
-                        label = { Text("设置") }
+                        label = { Text("我的") }
                     )
                 }
             }
@@ -249,7 +249,11 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                     onDelete = { vm.deleteTx(it) },
                     onOpenPending = { showPending = true }
                 )
-                else -> SettingsScreen(vm, onOpenCats = { showCats = true })
+                else -> com.catjiang.xiaozhangben.ui.ProfileScreen(
+                    vm = vm,
+                    onOpenCats = { showCats = true },
+                    onOpenTheme = { themePicker = true }
+                )
             }
         }
     }
