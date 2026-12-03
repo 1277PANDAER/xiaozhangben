@@ -717,3 +717,14 @@ create table if not exists public.cat (
    - 回滚脚本：`cache/scratch/gen/rollback.sql`（按 uid 删除这 14 条）。
    - 验证：本月/本周 ¥145.6、本年 ¥5568.83（原 5423.23 + 145.60），无崩溃；环形图/竖柱占比与新数据一致。
 
+## 45. v1.7.9（2026-12-03）— 时间段切换改为低阈值「落卡」
+
+**问题**：`HorizontalPager` 自带吸附要拖过半（或高速度）才翻页；拖 40% 松手会弹回原页，用户感知为「能停在两页中间」。
+
+**做法**：pager 设 `userScrollEnabled = false`，外层 Box 用 `draggable` 自己接管：
+- `rememberDraggableState { d -> dragAcc += d; pagerState.dispatchRawDelta(-d) }` → 实时跟手
+- `onDragStopped`：`frac = dragAcc / 屏宽`，`|frac| >= 0.18` 就 `animateScrollToPage` 到相邻页（`floor(pos)+1` / `ceil(pos)-1`），否则 `round(pos)` 回弹
+- 屏宽用 `onSizeChanged` 实测，**`pagerState.pageSize` 是 internal，不能用**
+
+**验证（Find X8）**：拖 12% → 回弹原页；拖 23% → 直接落到下一页；拖账单行 → 只展开「编辑/删除」，板块不变；拖动中途截图可见两页同时露出（跟手）。
+

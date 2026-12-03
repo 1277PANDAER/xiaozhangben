@@ -12,6 +12,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -82,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -206,9 +210,40 @@ fun HomeScreen(
                     bottomPadding = 120.dp
                 )
             } else {
+                // 自己接管横向拖拽：跟手滚动 + 松手时「拖过 20% 就落到目标卡片」，
+                // 不会出现停在两页中间的情况（行内左滑仍由 SwipeRow 先消费，不会误翻页）
+                var dragAcc by remember { mutableStateOf(0f) }
+                var boxW by remember { mutableStateOf(0) }
+                val dragState = rememberDraggableState { delta ->
+                    dragAcc += delta
+                    pagerState.dispatchRawDelta(-delta)
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .onSizeChanged { boxW = it.width }
+                        .draggable(
+                            state = dragState,
+                            orientation = Orientation.Horizontal,
+                            onDragStopped = {
+                                val w = boxW.toFloat().coerceAtLeast(1f)
+                                val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                val frac = dragAcc / w
+                                val target = when {
+                                    frac <= -0.18f -> kotlin.math.floor(pos).toInt() + 1
+                                    frac >= 0.18f -> kotlin.math.ceil(pos).toInt() - 1
+                                    else -> kotlin.math.round(pos).toInt()
+                                }.coerceIn(0, rangeOrder.lastIndex)
+                                pagerState.animateScrollToPage(target)
+                                dragAcc = 0f
+                            }
+                        )
+                ) {
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxWidth().weight(1f)
+                    userScrollEnabled = false,
+                    modifier = Modifier.fillMaxSize()
                 ) { page ->
                     HomePage(
                         nowTick = nowTick,
@@ -226,6 +261,7 @@ fun HomeScreen(
                         dayTotals = dayTotals,
                         bottomPadding = if (pendingCount > 0) 96.dp else 24.dp
                     )
+                }
                 }
             }
         }
