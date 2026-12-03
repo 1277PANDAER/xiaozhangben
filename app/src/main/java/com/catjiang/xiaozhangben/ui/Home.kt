@@ -610,9 +610,7 @@ private fun VerticalShareBar(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+        modifier.background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
     ) {
         slices.forEachIndexed { i, (color, share) ->
             val animated by androidx.compose.animation.core.animateFloatAsState(
