@@ -786,3 +786,20 @@ create table if not exists public.cat (
 - v1.8.5：用户觉得太糊 → `blur` 26dp → 11dp、alpha 0.42 → 0.58、渐变中点从 0.45 调到 0.35 并提高不透明度。
 - 坑：`Modifier.fillMaxHeight()` 需要单独 import（`androidx.compose.foundation.layout.fillMaxHeight`），否则 Unresolved。
 
+## 51. v1.8.6（2026-12-03）— 覆盖安装后抓取失效
+
+**现象**：Find X8 升到 1.8.1 后，支付通知不再实时进待确认，只有点开 App 才补出来。
+
+**排查（adb 实测）**
+- `enabled_notification_listeners` 里仍有本包 → 权限没丢
+- `dumpsys deviceidle whitelist` 有本包 → 电池白名单在
+- `settings get secure no_frozen` **查不到本包** → ColorOS 冻结名单里没有它
+- `capture_log.txt` 出现连续 `服务进程启动(onCreate)`，且时间点与用户打开 App 吻合 → 进程被杀后只在打开 App 时重启
+
+**处理**
+1. 设备侧：把 `com.catjiang.xiaozhangben,` 追加进 `secure no_frozen`（原值 2385 字符已备份到 `cache/scratch/no_frozen_backup.txt`，写后 2411 字符并校验命中）。
+2. 代码侧：新增 `capture/BootReceiver.kt`，监听 `ACTION_MY_PACKAGE_REPLACED` / `BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED`，在 `listenerEnabled && captureOn` 时 `CaptureService.ensureRunning()`；manifest 加 `RECEIVE_BOOT_COMPLETED` 权限与 receiver（exported=true，系统广播）。
+   - 注意 `CapturePrefs` 在 `com.catjiang.xiaozhangben.data` 包，receiver 里要单独 import。
+
+**验证**：Find X8 上 force-stop 后覆盖安装 1.8.6，**不打开 App**，8 秒后 `pidof` 已有进程，日志出现 `服务进程启动(onCreate)` + `监听已连接`。
+

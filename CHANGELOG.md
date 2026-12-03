@@ -2,6 +2,13 @@
 
 版本号规则：`versionCode` 每次 +1，`versionName` 语义化递增。安装包在 [Releases](https://github.com/1277PANDAER/xiaozhangben/releases)。
 
+## v1.8.6 — 修复「覆盖安装后收不到支付通知」（54）
+
+两个原因叠在一起，都修了：
+
+1. **升级后系统不会自动重连通知监听**：`NotificationListenerService` 在 App 被替换安装时会被系统解绑杀掉，之后只有等你打开 App 才重新拉起 → 表现为「装完新版本，要点进软件才补通知」。新增 `BootReceiver`，监听 `MY_PACKAGE_REPLACED` / `BOOT_COMPLETED` 自动把服务拉起来（不打开 App 也生效）
+2. **ColorOS 冻结名单里没有小账本**：`settings get secure no_frozen` 里查不到本包，后台会被冻住。已在设备上把 `com.catjiang.xiaozhangben` 加入该名单（原值已备份）
+
 ## v1.8.5 — 虚化度回调（53）
 
 - 右半区头像背景降低模糊半径（26dp → 11dp）、提高不透明度（0.42 → 0.58），能看出是张照片又不抢文字；左侧渐隐同样调柔
