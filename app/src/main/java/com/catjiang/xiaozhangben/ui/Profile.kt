@@ -108,6 +108,7 @@ fun ProfileScreen(
     }
 
     var editProfile by remember { mutableStateOf(false) }
+    var diag by remember { mutableStateOf(false) }
     var nick by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf("") }
 
@@ -337,7 +338,6 @@ fun ProfileScreen(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FuncPill("分类管理", Modifier.weight(1f)) { onOpenCats() }
-            FuncPill("换主题", Modifier.weight(1f)) { onOpenTheme() }
             FuncPill("导出", Modifier.weight(1f)) { exportLauncher.launch("xiaozhangben-" + BuildConfig.VERSION_NAME + ".json") }
             FuncPill("导入", Modifier.weight(1f)) { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
         }
@@ -347,10 +347,7 @@ fun ProfileScreen(
                 if (settings.orientation == "auto") "屏幕方向：跟随" else "屏幕方向：竖屏",
                 Modifier.weight(1.4f)
             ) { vm.setOrientation(if (settings.orientation == "auto") "portrait" else "auto") }
-            FuncPill("抓取自检", Modifier.weight(1f)) {
-                vm.testCapture()
-                Toast.makeText(ctx, "已插入一条测试待确认", Toast.LENGTH_SHORT).show()
-            }
+            FuncPill("抓取诊断", Modifier.weight(1f)) { diag = true }
         }
 
         // —— 自动抓取 ——
@@ -398,6 +395,41 @@ fun ProfileScreen(
             Text("v" + BuildConfig.VERSION_NAME, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (diag) {
+        AlertDialog(
+            onDismissRequest = { diag = false },
+            title = { Text("抓取诊断") },
+            text = {
+                Column {
+                    DiagLine("通知使用权", permOn, if (permOn) "已开启" else "未开启")
+                    DiagLine("监听连接", conn, if (conn) "已连接" else "未连接")
+                    DiagLine("后台白名单", batt, if (batt) "已加入" else "未加入")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "最近成功抓取：" + (if (settings.lastCap > 0) agoText(settings.lastCap) else "从未抓到"),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (settings.lastCap == 0L) "还没有成功抓过支付通知" else "共 " + txs.count { it.src == 1 } + " 笔自动记录",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!permOn || !conn) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "抓取当前不通：请在系统设置里允许「通知使用权」，并把小账本加入电池白名单 / 自启动",
+                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { CaptureService.openListenerSettings(ctx) }) { Text("去开启") }
+            },
+            dismissButton = { TextButton(onClick = { diag = false }) { Text("知道了") } }
+        )
     }
 
     if (editProfile) {
@@ -536,6 +568,37 @@ private fun StatusDot(label: String, ok: Boolean, onClick: () -> Unit) {
             fontSize = 11.sp,
             color = if (ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
         )
+    }
+}
+
+/** 诊断弹窗里的一行状态 */
+@Composable
+private fun DiagLine(label: String, ok: Boolean, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(8.dp).clip(CircleShape)
+                .background(if (ok) Color(0xFF10B981) else MaterialTheme.colorScheme.error)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.weight(1f))
+        Text(
+            value, fontSize = 12.sp,
+            color = if (ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+/** 把时间戳说成「3 分钟前」这种 */
+private fun agoText(ts: Long): String {
+    val diff = System.currentTimeMillis() - ts
+    if (diff < 0) return "刚刚"
+    val min = diff / 60_000
+    return when {
+        min < 1 -> "刚刚"
+        min < 60 -> min.toString() + " 分钟前"
+        min < 60 * 24 -> (min / 60).toString() + " 小时前"
+        else -> (min / 60 / 24).toString() + " 天前"
     }
 }
 
