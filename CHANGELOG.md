@@ -2,6 +2,13 @@
 
 版本号规则：`versionCode` 每次 +1，`versionName` 语义化递增。安装包在 [Releases](https://github.com/1277PANDAER/xiaozhangben/releases)。
 
+## v1.8.10 — 底部导航重做（58）
+
+- **去掉导航栏与页面的色差**：容器色改为 `colorScheme.background`，不再是深色一条
+- **选中态改成正圆**：自绘 `XzbNavItem`，图标外套 42dp 圆形底色（`primary` 14% 透明），不再是被拉宽的椭圆
+- 图标颜色改用主题的 `primary` / `onSurfaceVariant`（原来用的 `navFg` 是给深色导航条配的，换到浅背景上会"隐形"成空心圈）
+- 保留原有动效：主页图标点击弹一下、点「我的」计数
+
 ## v1.8.9 — 收入不在卡片上展示（57）
 
 - 主页统计卡由「支出 / 收入 / 结余」三栏改为「**支出 / 结余**」两栏（收入不在主页露出来）

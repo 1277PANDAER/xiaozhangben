@@ -815,3 +815,10 @@ create table if not exists public.cat (
 - `Home.kt`：统计卡三栏 → 两栏（支出 / 结余），`incomeAnim` 保留但不再展示（后续若恢复直接用）。
 - `Profile.kt`：「我的」主卡胶囊由「收入 + 支出」→ 只留「总支出 ¥x」，剩余资产大数字不变。
 
+## 54. v1.8.10（2026-12-03）— 底部导航自绘
+
+- 用户抱怨两点：① 导航条是深色一块、与页面有明显分割；② 选中态是扁椭圆。
+- 改为自绘 `Row` + `XzbNavItem`（`MainActivity.kt`）：容器 `background(colorScheme.background)`、高 66dp、`SpaceEvenly`；选中项图标外套 42dp `CircleShape` + `primary.copy(alpha=0.14f)`。
+- **坑**：第一版直接用 `skin.navFg` 做图标色，结果图标与背景同色、显示成"空心圈"（navFg 是给深色导航条设计的）。改用 `colorScheme.primary`（选中）/ `onSurfaceVariant`（未选中）。
+- 替换 `NavigationBar` 时多留了一个 `}` 导致语法错误；`Row/Column/background/clickable/Spacer/size/sp` 等 import 也需补齐。
+

@@ -26,6 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -173,64 +180,46 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (!showCats) {
+                // 自绘底部导航：背景与页面同色（不出现断层），选中态是围绕图标的圆形
                 val currentSkin = com.catjiang.xiaozhangben.ui.LocalSkin.current
-                val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                    selectedIconColor = currentSkin.navFg,
-                    unselectedIconColor = currentSkin.navFg.copy(alpha = 0.6f),
-                    selectedTextColor = currentSkin.navFg,
-                    unselectedTextColor = currentSkin.navFg.copy(alpha = 0.6f),
-                    indicatorColor = currentSkin.navIndicator
-                )
-                NavigationBar(containerColor = currentSkin.navBg) {
-                    NavigationBarItem(
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .height(66.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    XzbNavItem(
                         selected = tab == "home",
-                        colors = navColors,
-                        onClick = { tab = "home" },
-                        icon = {
-                            // 主页：选中时弹一下
-                            val s by animateFloatAsState(
-                                if (tab == "home") 1.18f else 1f,
-                                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-                                label = "homeBounce"
-                            )
-                            Box(Modifier.graphicsLayer { scaleX = s; scaleY = s }) {
-                                com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "home") { tint ->
-                                    Icon(Icons.Filled.Home, contentDescription = "主页", tint = tint)
-                                }
+                        label = "主页",
+                        onClick = { tab = "home" }
+                    ) { tint ->
+                        val s by animateFloatAsState(
+                            if (tab == "home") 1.12f else 1f,
+                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                            label = "homeBounce"
+                        )
+                        Box(Modifier.graphicsLayer { scaleX = s; scaleY = s }) {
+                            com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "home") { t ->
+                                Icon(Icons.Filled.Home, contentDescription = "主页", tint = tint)
                             }
-                        },
-                        label = { Text("主页") }
-                    )
-                    NavigationBarItem(
-                        selected = false,
-                        colors = navColors,
-                        onClick = { showAdd = true },
-                        icon = { FabPlus(onCenter = { fabCenter = it }) },
-                        label = { Text("") }
-                    )
-                    NavigationBarItem(
+                        }
+                    }
+
+                    Box(Modifier.width(88.dp), contentAlignment = Alignment.Center) {
+                        FabPlus(onCenter = { fabCenter = it })
+                    }
+
+                    XzbNavItem(
                         selected = tab == "settings",
-                        colors = navColors,
-                        onClick = { settingsTaps++; tab = "settings" },
-                        icon = {
-                            // 设置：每次点击齿轮转一圈
-                            val rot = remember { Animatable(0f) }
-                            LaunchedEffect(settingsTaps) {
-                                if (settingsTaps > 0) {
-                                    rot.snapTo(0f)
-                                    rot.animateTo(180f, tween(600, easing = FastOutSlowInEasing))
-                                }
-                            }
-                            com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "settings") { tint ->
-                                Icon(
-                                    Icons.Filled.Person,
-                                    contentDescription = "我的",
-                                    tint = tint
-                                )
-                            }
-                        },
-                        label = { Text("我的") }
-                    )
+                        label = "我的",
+                        onClick = { settingsTaps++; tab = "settings" }
+                    ) { tint ->
+                        com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "settings") { _ ->
+                            Icon(Icons.Filled.Person, contentDescription = "我的", tint = tint)
+                        }
+                    }
                 }
             }
         }
@@ -297,5 +286,45 @@ private fun FabPlus(onCenter: (Offset) -> Unit) {
     ) {
         Box(Modifier.width(27.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
         Box(Modifier.width(6.dp).height(27.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
+    }
+}
+
+/** 自绘导航项：选中时图标外套一个圆形底，而不是 Material 默认的扁椭圆 */
+@Composable
+private fun XzbNavItem(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit
+) {
+    // 用主题内容色，而不是 navFg（那是给深色导航条准备的，放在浅背景上会看不见）
+    val primary = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (selected) primary.copy(alpha = 0.14f) else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            icon(if (selected) primary else idle)
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            fontSize = 10.sp,
+            color = if (selected) primary else idle
+        )
     }
 }
