@@ -822,3 +822,11 @@ create table if not exists public.cat (
 - **坑**：第一版直接用 `skin.navFg` 做图标色，结果图标与背景同色、显示成"空心圈"（navFg 是给深色导航条设计的）。改用 `colorScheme.primary`（选中）/ `onSurfaceVariant`（未选中）。
 - 替换 `NavigationBar` 时多留了一个 `}` 导致语法错误；`Row/Column/background/clickable/Spacer/size/sp` 等 import 也需补齐。
 
+## 55. v1.8.11（2026-12-03）— 修复「+」按钮点不动
+
+**现象**：Find X8 升到 1.8.10 后点底部 + 没反应，无法记账。
+**原因**：v1.8.10 把 `NavigationBar` 换成自绘 `Row` 时，+ 的点击是原来 `NavigationBarItem(onClick=...)` 提供的；`FabPlus` 只负责画圆和 `onGloballyPositioned` 上报中心（给水滴弹窗做起点），本身没有 clickable。
+**修复**：外层包一层 `Box(Modifier.clip(CircleShape).clickable { showAdd = true })`。
+**教训**：自定义组件替换 Material 组件时，Material 隐式提供的交互（点击/涟漪/选中态）要逐个补回来。
+**验证**：Find X8 点 + → 弹出「记一笔」（支出/收入切换、分类、保存都在）；数据仍 229 笔 / ¥5971.85。
+

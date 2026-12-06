@@ -208,7 +208,15 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                     }
 
                     Box(Modifier.width(88.dp), contentAlignment = Alignment.Center) {
-                        FabPlus(onCenter = { fabCenter = it })
+                        // FabPlus 本身只负责画圆 + 上报中心点，点击必须由外层提供
+                        Box(
+                            Modifier
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .clickable { showAdd = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FabPlus(onCenter = { fabCenter = it })
+                        }
                     }
 
                     XzbNavItem(

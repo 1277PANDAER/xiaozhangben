@@ -2,6 +2,10 @@
 
 版本号规则：`versionCode` 每次 +1，`versionName` 语义化递增。安装包在 [Releases](https://github.com/1277PANDAER/xiaozhangben/releases)。
 
+## v1.8.11 — 修复底部「+」点不动（59）
+
+- 换成自绘导航栏后**新增按钮失去点击响应**：原来那一下点击是 Material `NavigationBarItem` 提供的，`FabPlus` 本身只画圆+上报中心点。已在外层补 `clickable { showAdd = true }`
+
 ## v1.8.10 — 底部导航重做（58）
 
 - **去掉导航栏与页面的色差**：容器色改为 `colorScheme.background`，不再是深色一条
