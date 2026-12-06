@@ -24,8 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -52,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,7 +96,9 @@ fun ProfileScreen(
     val incomeTxs = remember(txs) { txs.filter { it.type == 1 } }
     val totalExpense = remember(expenseTxs) { expenseTxs.sumOf { it.amount } }
     val totalIncome = remember(incomeTxs) { incomeTxs.sumOf { it.amount } }
-    val balance = totalIncome - totalExpense
+    // 账面结余（收入 − 支出）与「剩余资产」分开：后者还要加上人工校正量
+    val calcBalance = totalIncome - totalExpense
+    val balance = calcBalance + settings.balanceAdjust
     val count = txs.size
     val days = remember(txs) { txs.map { dayStart(it.at) }.distinct().sorted() }
     val dayCount = days.size
@@ -109,6 +116,8 @@ fun ProfileScreen(
 
     var editProfile by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf(false) }
+    var balEdit by remember { mutableStateOf(false) }
+    var balInput by remember { mutableStateOf("") }
     var nick by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf("") }
 
@@ -293,15 +302,34 @@ fun ProfileScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("剩余资产", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    money(balance),
-                    fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
-                    color = if (balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("剩余资产", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "校正剩余资产",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            balInput = balanceInput(balance)
+                            balEdit = true
+                        }
+                        .padding(horizontal = 2.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        money(balance),
+                        fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                        color = if (balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChip("总支出 " + money(totalExpense), MaterialTheme.colorScheme.error)
+                    PillChip("总记录支出 " + money(totalExpense), MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -428,6 +456,57 @@ fun ProfileScreen(
                 TextButton(onClick = { CaptureService.openListenerSettings(ctx) }) { Text("去开启") }
             },
             dismissButton = { TextButton(onClick = { diag = false }) { Text("知道了") } }
+        )
+    }
+
+    if (balEdit) {
+        AlertDialog(
+            onDismissRequest = { balEdit = false },
+            title = { Text("校正剩余资产") },
+            text = {
+                Column {
+                    Text(
+                        "账面结余（收入 − 支出）" + money(calcBalance),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = balInput,
+                        onValueChange = { balInput = signedAmountInput(it) },
+                        label = { Text("实际余额（元）") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "填你现在钱包里实际有多少，差额只改这个数字，不会生成账单。",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (settings.balanceAdjust != 0L) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "已校正 " + money(settings.balanceAdjust),
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = {
+                                vm.setBalanceAdjust(0L)
+                                balEdit = false
+                            }) { Text("恢复账面值", fontSize = 12.sp) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setBalanceAdjust(centsFromSigned(balInput) - calcBalance)
+                    balEdit = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { balEdit = false }) { Text("取消") } }
         )
     }
 
@@ -642,4 +721,22 @@ private fun decodeAvatar(f: java.io.File, max: Int): android.graphics.Bitmap? = 
 private fun fmtMonth(ts: Long): String {
     val c = java.util.Calendar.getInstance().apply { timeInMillis = ts }
     return (c.get(java.util.Calendar.YEAR)).toString() + "." + (c.get(java.util.Calendar.MONTH) + 1)
+}
+
+/** 把带符号的余额（分）变成输入框初值，如 -1234 → "-12.34" */
+private fun balanceInput(cents: Long): String =
+    (if (cents < 0) "-" else "") + amountText(if (cents < 0) -cents else cents)
+
+/** 金额输入框清洗：允许一个前导负号，其余交给 sanitizeAmount */
+private fun signedAmountInput(raw: String): String {
+    val neg = raw.trim().startsWith("-")
+    val body = sanitizeAmount(raw)
+    return if (neg) "-" + body else body
+}
+
+/** 带符号输入 → 分 */
+private fun centsFromSigned(raw: String): Long {
+    val neg = raw.trim().startsWith("-")
+    val v = centsFromInput(sanitizeAmount(raw))
+    return if (neg) -v else v
 }

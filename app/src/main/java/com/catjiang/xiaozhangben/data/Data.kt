@@ -265,6 +265,7 @@ class SettingsStore(private val ctx: Context) {
     private val NICK = stringPreferencesKey("profile_nick")
     private val AVATAR = stringPreferencesKey("profile_avatar")
     private val AVATAR_PATH = stringPreferencesKey("profile_avatar_path")
+    private val BAL_ADJ = longPreferencesKey("balance_adjust")
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
@@ -279,7 +280,8 @@ class SettingsStore(private val ctx: Context) {
             orientation = it[ORIENT] ?: "portrait",
             nick = it[NICK] ?: "",
             avatar = it[AVATAR] ?: "",
-            avatarPath = it[AVATAR_PATH] ?: ""
+            avatarPath = it[AVATAR_PATH] ?: "",
+            balanceAdjust = it[BAL_ADJ] ?: 0L
         )
     }
 
@@ -294,6 +296,7 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setNick(v: String) { ctx.dataStore.edit { it[NICK] = v } }
     suspend fun setAvatar(v: String) { ctx.dataStore.edit { it[AVATAR] = v } }
     suspend fun setAvatarPath(v: String) { ctx.dataStore.edit { it[AVATAR_PATH] = v } }
+    suspend fun setBalanceAdjust(v: Long) { ctx.dataStore.edit { it[BAL_ADJ] = v } }
 }
 
 object CapturePrefs {
@@ -360,7 +363,9 @@ data class AppSettings(
     val nick: String = "",
     val avatar: String = "",
     /** 相册头像的本地绝对路径（为空则用 emoji 头像） */
-    val avatarPath: String = ""
+    val avatarPath: String = "",
+    /** 剩余资产的人工校正量（分）：只在「我的」页加总，不动任何账单 */
+    val balanceAdjust: Long = 0L
 )
 
 @Serializable
@@ -455,6 +460,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setNick(v: String) { viewModelScope.launch { store.setNick(v) } }
     fun setAvatar(v: String) { viewModelScope.launch { store.setAvatar(v) } }
     fun setAvatarPath(v: String) { viewModelScope.launch { store.setAvatarPath(v) } }
+    fun setBalanceAdjust(v: Long) { viewModelScope.launch { store.setBalanceAdjust(v) } }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }

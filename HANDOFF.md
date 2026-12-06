@@ -830,3 +830,19 @@ create table if not exists public.cat (
 **教训**：自定义组件替换 Material 组件时，Material 隐式提供的交互（点击/涟漪/选中态）要逐个补回来。
 **验证**：Find X8 点 + → 弹出「记一笔」（支出/收入切换、分类、保存都在）；数据仍 229 笔 / ¥5971.85。
 
+
+## 56. v1.8.12（2026-12-06）— 剩余资产可人工校正
+
+**需求**：「我的」页那个大数字（剩余资产）是纯算出来的（收入 − 支出），和真实钱包对不上时没法改，用户要求能编辑以纠正钱包数量。同轮把红色胶囊「总支出」改成「总记录支出」。
+
+**实现**
+- 数据层：`SettingsStore` 加 `longPreferencesKey("balance_adjust")`，`AppSettings.balanceAdjust: Long = 0L`，`AppViewModel.setBalanceAdjust(v)`。**不碰 Room、无迁移**。
+- `Profile.kt`：`calcBalance = totalIncome - totalExpense`（账面），`balance = calcBalance + settings.balanceAdjust`（展示）。
+- 标签「剩余资产」右边加 11dp 铅笔图标（alpha .55）作提示；金额用 `Box.clip(RoundedCornerShape(10.dp)).clickable` 包住，点开「校正剩余资产」弹窗。
+- 弹窗：显示「账面结余（收入 − 支出）¥x」→ 输入框预填当前余额（`balanceInput()`，支持负号）→ 保存时 `setBalanceAdjust(输入值 - calcBalance)`。已有校正时多一行「已校正 ±¥x」+「恢复账面值」。
+- 输入清洗走了 `sanitizeAmount`（Util.kt 现成的：最多两位小数、7 位整数），符号单独处理：`signedAmountInput()` / `centsFromSigned()`。
+
+**验证（魅族 20 Pro，adb 实测）**
+- 覆盖安装后 `剩余资产 ¥631.17`，铅笔图标与「总记录支出 ¥5568.83」都在；金额区 `clickable=true`（uiautomator bounds `[94,533][451,665]`）。
+- 点开弹窗：账面结余 ¥631.17、预填 631.17 → 改成 700 → 保存 → 页面变 **¥700**；force-stop 重进仍是 ¥700（DataStore 落盘）。
+- 再点开：显示「已校正 ¥68.83」（= 700 − 631.17）→ 点「恢复账面值」→ 回到 ¥631.17，退出弹窗。测试后已恢复原状，未改用户真实数据。
