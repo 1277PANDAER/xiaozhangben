@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.sp
@@ -186,6 +187,9 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                     Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
+                        // 必须避开系统手势条：实测 1080×2400 机上不加这条时，
+                        // 「主页/我的」文字（y 2351–2389）与 + 按钮下半截（y≥2350）全部点不动
+                        .navigationBarsPadding()
                         .height(66.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
@@ -270,7 +274,8 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         AddEditSheet(vm, cats, null, onDismiss = { showAdd = false }, fabOrigin = fabCenter, rootSize = rootSize)
     }
     editTx?.let { t ->
-        AddEditSheet(vm, cats, t, onDismiss = { editTx = null })
+        // 编辑也走同一个居中水滴弹窗，和记一笔保持一致的外观
+        AddEditSheet(vm, cats, t, onDismiss = { editTx = null }, fabOrigin = fabCenter, rootSize = rootSize)
     }
 }
 

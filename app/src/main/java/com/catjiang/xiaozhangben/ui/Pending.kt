@@ -178,7 +178,7 @@ fun PendingScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit) {
                                                     )
                                                 }
                                                 Column(horizontalAlignment = Alignment.End) {
-                                                    Text("-" + money(p.amount), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                                    Text("-" + moneyAligned(p.amount), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                                                     // 时间始终显示「支付时间」(at = 通知自带时间戳)；
                                                     // 进程被冻结导致的延迟送达只加「补录」角标，绝不替换成入队时间。
                                                     val late = p.created - p.at > 90_000L

@@ -533,12 +533,8 @@ private fun HomePage(
             } else {
                 SkinCard {
                     Column(Modifier.padding(16.dp)) {
-                        Text(
-                            "搜索结果", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(searchSummary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // 标题不重复：下面「账单明细」那一行已经写了「搜索结果」并带排序入口
+                        Text(searchSummary, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -628,6 +624,7 @@ private fun HomePage(
                                 SwipeRow(
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
+                                    onClick = { onEdit(t) },
                                     content = { TxRow(t, catMap[t.catId], MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant) }
                                 )
                             }
@@ -646,6 +643,7 @@ private fun HomePage(
                                 SwipeRow(
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
+                                    onClick = { onEdit(t) },
                                     content = {
                                         TxRow(
                                             t, catMap[t.catId],
@@ -1107,6 +1105,7 @@ fun SwipeRow(
     onDelete: () -> Unit,
     editLabel: String = "编辑",
     deleteLabel: String = "删除",
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1135,6 +1134,8 @@ fun SwipeRow(
             Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .background(MaterialTheme.colorScheme.surface)
+                // 点整行 = 打开编辑。左滑手势仍由下面的 pointerInput 优先处理，两者不冲突。
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -1181,7 +1182,7 @@ fun TxRow(t: Tx, cat: Category?, textColor: Color, subColor: Color, showDate: Bo
         }
         val income = t.type == 1
         Text(
-            (if (income) "+" else "-") + money(t.amount),
+            (if (income) "+" else "-") + moneyAligned(t.amount),
             fontSize = 15.sp, fontWeight = FontWeight.Bold,
             color = if (income) Color(0xFF10B981) else MaterialTheme.colorScheme.error
         )

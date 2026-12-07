@@ -846,3 +846,56 @@ create table if not exists public.cat (
 - 覆盖安装后 `剩余资产 ¥631.17`，铅笔图标与「总记录支出 ¥5568.83」都在；金额区 `clickable=true`（uiautomator bounds `[94,533][451,665]`）。
 - 点开弹窗：账面结余 ¥631.17、预填 631.17 → 改成 700 → 保存 → 页面变 **¥700**；force-stop 重进仍是 ¥700（DataStore 落盘）。
 - 再点开：显示「已校正 ¥68.83」（= 700 − 631.17）→ 点「恢复账面值」→ 回到 ¥631.17，退出弹窗。测试后已恢复原状，未改用户真实数据。
+
+## 57. v1.8.13（2026-12-07）— 按真机实测修三处「点不动/看不见」
+
+起因：用户要求评审页面与交互。逐页截图 + 像素测量后确认三个真 bug，全部修完。
+
+### 三个真 bug 与根因（后代接手必读，别改回去）
+
+1. **底部导航文字整段点不动**
+   - 实测（魅族 20 Pro / 1080×2400）：「主页」文字 bounds `[182,2351][239,2389]`、「我的」`[843,2351][900,2389]`，**整段落在系统手势条死区**。逐行扫描：tap y≥2340 全部无效，y≤2330 才有效。「+」按钮同样 y≥2350 无效。
+   - 根因：自绘导航 `Row(height = 66.dp)` **没有 `navigationBarsPadding()`**（v1.8.10 换成自绘 Row 时漏了，Material `NavigationBar` 原本自带）。
+   - 修法：`MainActivity.kt` 导航 Row 加 `.navigationBarsPadding()`。修后文字 y 2282–2320，实测可点。
+   - **通用教训**：自绘组件替换 Material 组件时，除了点击/涟漪/选中态，**别漏了窗口 insets（状态栏/导航条/手势条）**——v1.8.11 已经因为漏 `clickable` 出过一次事故。
+
+2. **键盘挡住备注框和保存按钮**（v1.5.4 老坑的彻底修法）
+   - 实测键盘上沿 **y=1564**；键盘弹出后保存按钮在 y 2004–2063、备注 y 1808–1874，**全在键盘下面**，视觉模型看截图确认「看不到备注和保存」。
+   - 根因有两层，**只修一层不够**：
+     1. `DialogProperties(decorFitsSystemWindows = true)`（默认值）时 **IME insets 根本不派发进 dialog 窗口** → `imePadding()` 完全无效。v1.5.4 记的「Dialog 内 imePadding 无效」根因就是它，当时只做了「取消自动聚焦」绕开。**必须 `decorFitsSystemWindows = false`**。
+     2. 卡片用了固定 `heightIn(max = 700.dp)`，键盘弹出后可用区只剩约 569dp，卡片底部（含保存按钮）落到键盘下面。**必须改成 `fillMaxHeight()` 跟随可用区**。
+   - 配套：保存按钮从滚动内容里拿出来做成**固定底栏**（内容区 `weight(1f)` + `verticalScroll`，底栏在 Column 末尾）。
+   - 实测结果：键盘弹出后保存按钮 y 1495–1554，完整在键盘上沿之上（留 10px 间隙）。
+   - **别再改回 `ModalBottomSheet` 或 `decorFitsSystemWindows = true`**。
+
+3. **点账单行毫无反应**
+   - 实测 tap 账单行前后 `uiautomator` 文案集合完全相同。`SwipeRow` 只有 `detectHorizontalDragGestures`，`TxRow` 无 `clickable`。
+   - 修法：`SwipeRow` 新增 `onClick: (() -> Unit)? = null`，前景 Box 上 `.then(if (onClick != null) Modifier.clickable(...) else Modifier)`。左滑手势仍由 `pointerInput` 优先处理，两者不冲突。主页两处（时间分组 / 金额排序）+ 分类管理都接上了。
+
+### 顺带清理（都不需要视觉稿）
+
+- 编辑账单改走同一个居中水滴弹窗（原来 `fabOrigin == null` → `ModalBottomSheet`，两套外观）。`MainActivity` 的 `editTx?.let { AddEditSheet(..., fabOrigin = fabCenter, rootSize = rootSize) }`。
+- 记一笔成功 Toast「已记一笔 -¥1.23」/「已保存修改」。
+- 分类管理每行重复的「左滑可编辑或删除」删掉（11 行里 10 行同一句），只留「其他」的「保留分类，不可删除」。
+- 搜索态重复标题：卡片里的「搜索结果」删掉（`Home.kt` 搜索分支）。
+- 新增 `Util.moneyAligned()`：金额列固定两位小数（账单行、待确认行）。**汇总大数字仍用 `money()` 紧凑格式**——图例行是滚动动画中间值，固定两位会抖得明显，故意没改。
+- 「我的」页：主卡「连续」→「当前连续」；「共 N 天」→「按记账日均摊」；「收入 ¥x」→「本月收入 − 支出」（v1.8.9 漏改）；「剩余资产」旁加「全部账单」；底部留白 24→40dp。
+
+### 本轮实测方法（可复用）
+
+```bash
+# 手势条死区定位：逐行 tap，看页面是否切换
+for y in 2390 2380 2370 2360 2350 2340 2330 2320; do
+  adb shell "input tap 211 $y"; sleep 1
+  adb shell uiautomator dump /sdcard/t.xml
+  echo "y=$y $(adb exec-out cat /sdcard/t.xml | grep -ac '剩余资产')"
+done
+# 键盘上沿定位：截图像素扫描 x=300 列找亮度突变
+# 注意：App 被 force-stop 后重拉，uiautomator 才干净；BACK 键可能直接把 App 退到桌面
+```
+
+**坑**：`input tap` 的 y 落进系统手势区时**静默无效**（不报错、不崩），表现为「点了没反应」，极易误判成 App bug。先用 `uiautomator dump` 的 bounds 对照 `wm size` 与手势条位置，再怀疑代码。
+
+### 数据
+
+测试时实记一笔（215→216 笔 / +123 分 / 分类 e5），验证完已按 id 从库里删掉并 `wal_checkpoint(TRUNCATE)` + push 回（删 `-wal`/`-shm`）。**最终 215 笔 / 支出 ¥5568.83 / user_version=5 / 分类 16 / 待确认 0，与改动前一致，未动用户真实数据。**

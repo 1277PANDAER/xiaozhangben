@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -144,8 +145,10 @@ fun AddEditSheet(
     var swipeAcc by remember { mutableFloatStateOf(0f) }
     val swipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val body: @Composable (Modifier) -> Unit = { outer ->
+        Column(outer) {
         Column(
-            outer
+            Modifier
+                .weight(1f)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
                 .pointerInput(editing) {
@@ -161,8 +164,6 @@ fun AddEditSheet(
                         ) { _, drag -> swipeAcc += drag }
                     }
                 }
-                .imePadding()
-                .padding(bottom = 20.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -330,7 +331,10 @@ fun AddEditSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp)
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+        }
+        // —— 固定底栏：保存按钮不参与滚动，键盘弹出时整体被 imePadding 顶上来 ——
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp)) {
             Button(
                 onClick = {
                     if (amount <= 0) { Toast.makeText(ctx, "请选择金额", Toast.LENGTH_SHORT).show(); return@Button }
@@ -338,8 +342,10 @@ fun AddEditSheet(
                     val occurred = combine(dateYmd, h, m, s)
                     if (editing != null) {
                         vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type))
+                        Toast.makeText(ctx, "已保存修改", Toast.LENGTH_SHORT).show()
                     } else {
                         vm.addTx(catId, amount, note.trim(), occurred, type)
+                        Toast.makeText(ctx, "已记一笔 " + (if (type == 1) "+" else "-") + money(amount), Toast.LENGTH_SHORT).show()
                     }
                     onDismiss()
                 },
@@ -349,15 +355,19 @@ fun AddEditSheet(
                 Text(if (editing == null) "保存" else "保存修改", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        }
     }
 
+    // 记一笔与编辑账单统一用同一个居中水滴弹窗（原来编辑走 ModalBottomSheet，两套外观）
     if (fabOrigin != null && rootSize != null) {
         FloatingAddDialog(fabOrigin, rootSize, onDismiss) { shape ->
             Surface(
                 shape = shape,
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 22.dp,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 700.dp)
+                // 不设固定上限：高度由外层 fillMaxHeight 决定，键盘弹出时自动收缩，
+                // 内容区自己滚动，底栏保存按钮始终留在可见区内
+                modifier = Modifier.fillMaxWidth().fillMaxHeight()
             ) {
                 body(Modifier.fillMaxWidth())
             }
@@ -468,9 +478,12 @@ private fun FloatingAddDialog(
     }
     Dialog(
         onDismissRequest = { shown = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        // decorFitsSystemWindows=false 是让 IME insets 派发进 dialog 窗口的前提；
+        // 默认 true 时 imePadding() 在 Dialog 内完全无效（v1.5.4 踩过），
+        // 表现为键盘弹出后备注框和保存按钮被整片挡住。
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().imePadding()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -480,11 +493,17 @@ private fun FloatingAddDialog(
                         indication = null
                     ) { shown = false }
             )
+            // 卡片高度必须跟着「键盘弹出后的可用高度」走：固定 heightIn(max=700.dp) 时
+            // 键盘一弹可用区只剩约 569dp，卡片底部（含保存按钮）就落到键盘下面。
+            // 用 fillMaxHeight + 外层 imePadding，卡片永远装得进可见区。
             Box(
                 Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .fillMaxHeight()
+                    // 底边多留 12dp：键盘弹出时保存按钮紧贴键盘上沿（实测按钮底 1563 / 键盘顶 1564），
+                    // 没有间隙时按钮看起来像被切掉一半
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
                     .graphicsLayer {
                         val s = 0.06f + 0.94f * p
                         scaleX = s * (1f + 0.05f * (1f - p))

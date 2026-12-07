@@ -283,7 +283,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "记账 " + dayCount + " 天 · 连续 " + streak + " 天",
+                            "记账 " + dayCount + " 天 · 当前连续 " + streak + " 天",
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -311,6 +311,9 @@ fun ProfileScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                         modifier = Modifier.size(11.dp)
                     )
+                    Spacer(Modifier.width(6.dp))
+                    // 与主页「结余」（仅所选时间段）区分：这里是全部历史的收入 − 支出
+                    Text("全部账单", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
                 }
                 Box(
                     Modifier
@@ -350,10 +353,12 @@ fun ProfileScreen(
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("日均支出", money(avg), "共 " + dayCount + " 天", Modifier.weight(1f))
+            // 「共 N 天」与主卡、记账天数卡重复，改成说清日均口径
+            StatCard("日均支出", money(avg), "按记账日均摊", Modifier.weight(1f))
             StatCard(
                 "本月结余", money(monthIncome - monthExpense),
-                "收入 " + money(monthIncome),
+                // v1.8.9 起汇总位不露收入，这里保持一致，只说口径
+                "本月收入 − 支出",
                 Modifier.weight(1f),
                 if (monthIncome - monthExpense >= 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error
             )
@@ -421,7 +426,8 @@ fun ProfileScreen(
             Spacer(Modifier.weight(1f))
             Text("v" + BuildConfig.VERSION_NAME, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(24.dp))
+        // 底部导航已加 navigationBarsPadding，这里再多留一点，滚到底不会贴到导航上
+        Spacer(Modifier.height(40.dp))
     }
 
     if (diag) {

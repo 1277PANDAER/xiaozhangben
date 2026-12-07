@@ -457,6 +457,7 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
                             SwipeRow(
                                 onEdit = { editingCat = c },
                                 onDelete = { if (!c.locked) deleting = c },
+                                onClick = { editingCat = c },
                                 content = {
                                     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(
@@ -466,10 +467,14 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(c.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                            Text(
-                                                if (c.locked) "保留分类" else "左滑可编辑或删除",
-                                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            // 只有「其他」需要说明它是保留分类；其余行不再重复
+                                            // 「左滑可编辑或删除」——那是全列表通用的操作提示，写在列表下方一次就够
+                                            if (c.locked) {
+                                                Text(
+                                                    "保留分类，不可删除",
+                                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }

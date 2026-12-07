@@ -15,6 +15,15 @@ fun money(cents: Long): String {
     return (if (cents < 0) "-" else "") + "¥" + s
 }
 
+/**
+ * 金额列专用：固定两位小数，让同一列的金额小数点对齐、便于纵向扫视比较。
+ * 汇总大数字仍用 money()（紧凑格式，避免 ¥6200.00 这种冗长写法）。
+ */
+fun moneyAligned(cents: Long): String {
+    val v = if (cents < 0) -cents else cents
+    return (if (cents < 0) "-" else "") + "¥" + String.format(Locale.CHINA, "%.2f", v / 100.0)
+}
+
 fun amountText(cents: Long): String {
     val v = if (cents < 0) -cents else cents
     return when {
