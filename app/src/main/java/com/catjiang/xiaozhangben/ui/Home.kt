@@ -412,13 +412,8 @@ private fun HomePage(
                             }
                             LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
                         }
-                        if (!searchOn) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // 只显示支出：本 App 定位为「支出流水」，不做「收入 − 支出」的余额推算
-                                StatCell("支出", money(totalAnim.value.toLong()), MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                            }
-                        }
+                        // 总数只在图表里出现一次（环形图中心「总支出」/ 左右布局左侧「总支出」），
+                        // 不再在这里重复一行「支出 ¥xxx」
                         Spacer(Modifier.height(10.dp))
                         if (rangeKey == "custom" && customOpen) {
                             ExpenseCalendarBody(
@@ -675,21 +670,6 @@ private fun VerticalShareBar(
                 )
             }
         }
-    }
-}
-
-/** 摘要卡里的三栏小指标：支出 / 收入 / 结余 */
-@Composable
-private fun StatCell(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = 0.08f))
-            .padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(2.dp))
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
     }
 }
 
