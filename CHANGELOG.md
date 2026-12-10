@@ -2,6 +2,35 @@
 
 版本号规则：`versionCode` 每次 +1，`versionName` 语义化递增。安装包在 [Releases](https://github.com/1277PANDAER/xiaozhangben/releases)。
 
+## v1.10.1 — 撤掉旅程归纳（66）
+
+v1.10.0 加的「旅程归纳」实测用不上，按你的判断删掉，界面回到 v1.9.2 的样子。
+
+### 删掉的
+
+- 「我的 → 常用」里的「旅程」入口
+- 旅程页 `ui/Trips.kt`（列表 / 新建 / 查看账单 / 结束 / 删除）
+- 「记一笔」里的「归入旅程」行与选择弹窗
+- `MainActivity` 的旅程路由、`ProfileScreen` 的 `onOpenTrips` 参数
+- DAO 的 tripFlow / activeTripFlow / insertTrip / updateTrip / softDeleteTrip / unlinkTrip
+- VM 的 addTrip / endTrip / deleteTrip / setTxTrip，`addTx` 的 tripId 参数
+
+### 故意保留的（重要，别删）
+
+- **`Trip` 实体与 `MIGRATION_5_6`**：手机上的库已经是 v6（有 trips 表和 transactions.tripId），
+  删掉实体会改变 Room 的 schema identity hash，启动时报
+  `Room cannot verify the data integrity` 直接崩溃；而 Room 版本号不能回退。
+  保留成本为零——trips 是空表，tripId 全是 NULL。
+- 代码里已加注释说明「勿删」，避免以后清理死代码时误伤。
+
+### 验证
+
+- 装前后库均为 `user_version=6`，**214 笔 / ¥5568.83 一条没丢，零崩溃**
+- 「我的」常用区恢复为「分类管理 / 导出 / 导入」，无「旅程」
+- 「记一笔」里「归入旅程」「不归入」均为 0 次，发生日期下面直接是备注
+- 记账链路正常（实记 ¥5 → 合计 145.6→150.6 后已删除还原）
+- `trips` 0 行、带 tripId 的账单 0 笔
+
 ## v1.10.0 — 旅程归纳：把一次旅游的花费归到一起（65）
 
 出去玩的支出可以归到「一次旅程」，回来后一键结束，之后再记账就不出现它。

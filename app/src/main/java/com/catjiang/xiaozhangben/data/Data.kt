@@ -75,9 +75,12 @@ data class Tx(
 )
 
 /**
- * 旅程归纳：出去玩一段时间，把这段时间的支出归到一起。
- * 进行中（endAt = null）的旅程会出现在「记一笔」的选择器里；
- * 结束后不再出现，但已归入的账单永远保留归属。
+ * 【已停用的功能，勿删】旅程归纳的实体。
+ *
+ * v1.10.0 加过、v1.10.1 按用户要求撤掉了界面与逻辑。
+ * 但 **实体和 MIGRATION_5_6 必须保留**：手机上的数据库已经升到 v6（有 trips 表和
+ * transactions.tripId 列），删掉实体会改变 Room 的 schema identity hash，导致启动时
+ * "Room cannot verify the data integrity" 直接崩溃。保留成本为零（空表 + 全 null 列）。
  */
 @Entity(tableName = "trips")
 data class Trip(
@@ -171,26 +174,6 @@ interface AppDao {
     @Query("SELECT * FROM pendings ORDER BY at DESC")
     fun pendingFlow(): Flow<List<Pending>>
 
-    // —— 旅程归纳 ——
-    @Query("SELECT * FROM trips WHERE deletedAt IS NULL ORDER BY startAt DESC")
-    fun tripFlow(): Flow<List<Trip>>
-
-    @Query("SELECT * FROM trips WHERE deletedAt IS NULL AND endAt IS NULL ORDER BY startAt DESC")
-    fun activeTripFlow(): Flow<List<Trip>>
-
-    @Insert
-    suspend fun insertTrip(t: Trip): Long
-
-    @Update
-    suspend fun updateTrip(t: Trip)
-
-    @Query("UPDATE trips SET deletedAt = :ts, updated = :ts WHERE id = :id")
-    suspend fun softDeleteTrip(id: Long, ts: Long)
-
-    /** 旅程被删除时，把归属它的账单解绑（不删账单） */
-    @Query("UPDATE transactions SET tripId = NULL WHERE tripId = :id")
-    suspend fun unlinkTrip(id: Long)
-
     @Insert
     suspend fun insertPending(p: Pending): Long
 
@@ -256,6 +239,8 @@ abstract class AppDb : RoomDatabase() {
         }
 
         // v6：旅程归纳。trips 新表 + transactions.tripId（可空，null=不归入任何旅程）
+        // 【迁移必须保留】v1.10.1 撤掉了旅程功能，但用户设备上的库已经是 v6；
+        // 删掉这条迁移会让 v5 老库无法升级到 v6，且 Room 版本号不能回退。
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -474,9 +459,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val txs = dao.txFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val cats = dao.catFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val pendings = dao.pendingFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val trips = dao.tripFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    /** 进行中的旅程：只有这些会出现在「记一笔」的选择器里 */
-    val activeTrips = dao.activeTripFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         viewModelScope.launch {
@@ -486,13 +468,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addTx(catId: String, amount: Long, note: String, at: Long, type: Int = 0, tripId: Long? = null) {
+    fun addTx(catId: String, amount: Long, note: String, at: Long, type: Int = 0) {
         viewModelScope.launch {
             dao.insertTx(
                 Tx(
                     catId = catId, amount = amount, note = note, at = at,
-                    created = System.currentTimeMillis(), updated = null, type = type,
-                    tripId = tripId
+                    created = System.currentTimeMillis(), updated = null, type = type
                 )
             )
         }
@@ -541,38 +522,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setBalanceAdjust(v: Long) { viewModelScope.launch { store.setBalanceAdjust(v) } }
     fun setWalletBalance(base: Long, at: Long) { viewModelScope.launch { store.setWalletBalance(base, at) } }
     fun clearWalletBalance() { viewModelScope.launch { store.clearWalletBalance() } }
-
-    // —— 旅程归纳 ——
-    fun addTrip(name: String) {
-        viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.insertTrip(Trip(name = name.trim(), startAt = now, endAt = null, created = now, updated = now))
-        }
-    }
-
-    /** 结束旅程：之后记一笔不再出现这个归纳；已归入的账单保留归属 */
-    fun endTrip(t: Trip) {
-        viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.updateTrip(t.copy(endAt = now, updated = now))
-        }
-    }
-
-    /** 删除旅程：软删除旅程本身，账单解绑但不删 */
-    fun deleteTrip(t: Trip) {
-        viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            dao.unlinkTrip(t.id)
-            dao.softDeleteTrip(t.id, now)
-        }
-    }
-
-    /** 改一笔账单的旅程归属 */
-    fun setTxTrip(tx: Tx, tripId: Long?) {
-        viewModelScope.launch {
-            dao.updateTx(tx.copy(tripId = tripId, updated = System.currentTimeMillis()))
-        }
-    }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }

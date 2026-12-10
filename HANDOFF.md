@@ -1040,3 +1040,48 @@ data class Trip(id, name, startAt, endAt: Long?, created, updated, deletedAt)
   自动化测试请用 ASCII 名字
 - `AlertDialog` / `Icon` / `Icons` / `clip` / `collectAsStateWithLifecycle` 在 Sheet.kt 里原本没 import，加了新 UI 要补
 - 把 `tripOptions` 定义在 `body` lambda 内部会导致外部选择弹窗访问不到 —— 必须提到 `AddEditSheet` 顶层作用域
+
+## 61. v1.10.1（2026-12-10）— 撤掉旅程归纳（v1.10.0 的功能回滚）
+
+用户用了一轮后判断「没啥用」，要求删掉、回到不记旅游分组的版本。
+
+### 回滚清单（界面 + 逻辑全删）
+
+- 删文件 `ui/Trips.kt`
+- `Profile.kt`：去掉 `onOpenTrips` 参数与「旅程」FuncPill
+- `MainActivity.kt`：去掉 `showTrips` 状态、路由分支、传参
+- `Sheet.kt`：去掉 `trips`/`activeTrips` collect、`tripId`/`showTripPick` 状态、`tripOptions`、
+  「归入旅程」FormRow、选择弹窗、Toast 里的旅程名、`addTx/updateTx` 的 tripId 实参
+- `Data.kt`：去掉 DAO 的 tripFlow/activeTripFlow/insertTrip/updateTrip/softDeleteTrip/unlinkTrip、
+  VM 的 addTrip/endTrip/deleteTrip/setTxTrip、`addTx` 的 tripId 参数
+
+### 为什么数据库结构不能回滚（关键）
+
+**不要**把 Room 版本改回 5、也不要删 `Trip` 实体。原因：
+
+1. 用户设备上的库已经是 **v6**（`trips` 表 + `transactions.tripId` 已存在）
+2. Room **不允许版本号回退**（会抛 `IllegalStateException`）
+3. 删掉实体则 schema identity hash 变化 → 启动时 `Room cannot verify the data integrity` 崩溃
+
+所以正确做法是：**保留 `Trip` 实体 + `MIGRATION_5_6` + `app/schemas/6.json`，只删 UI 与业务方法**。
+空表与全 NULL 列的成本为零（不占空间、不参与任何查询）。
+
+已在实体注释和迁移注释里写明「【已停用的功能，勿删】」，防止以后清理死代码误伤。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| 装前/装后 user_version | 6 / 6 |
+| 数据 | 214 笔 / ¥5568.83，一条没丢 |
+| 崩溃 | 0 |
+| 我的页常用区 | 分类管理 / 导出 / 导入（无「旅程」） |
+| 记一笔 | 「归入旅程」「不归入」各 0 次，发生日期下直接是备注 |
+| 记账链路 | 实记 ¥5 → 145.6→150.6，保存正常，`tripId=NULL`；测试数据已删 |
+| 残留 | `trips` 0 行、带 tripId 的账单 0 笔 |
+
+### 教训
+
+功能先问清「用不用得上」再动手。这次从提需求到删掉只隔了一轮，
+但代价是：一次 Room 迁移 + 一份永久保留的 schema 负担。
+以后这类「新概念」功能（旅程/预算/账户）先做一版能跑的最小原型或先问清楚使用频率。
