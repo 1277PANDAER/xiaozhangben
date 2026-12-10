@@ -266,6 +266,10 @@ class SettingsStore(private val ctx: Context) {
     private val AVATAR = stringPreferencesKey("profile_avatar")
     private val AVATAR_PATH = stringPreferencesKey("profile_avatar_path")
     private val BAL_ADJ = longPreferencesKey("balance_adjust")
+    // 钱包余额锚点：用户填一次「我现在有多少钱」→ 记为基准值与设定时刻，
+    // 之后显示余额 = 基准 − 设定时刻之后的支出。收入不记，所以只能靠手动校准。
+    private val WALLET_BASE = longPreferencesKey("wallet_base")
+    private val WALLET_BASE_AT = longPreferencesKey("wallet_base_at")
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
@@ -281,7 +285,9 @@ class SettingsStore(private val ctx: Context) {
             nick = it[NICK] ?: "",
             avatar = it[AVATAR] ?: "",
             avatarPath = it[AVATAR_PATH] ?: "",
-            balanceAdjust = it[BAL_ADJ] ?: 0L
+            balanceAdjust = it[BAL_ADJ] ?: 0L,
+            walletBase = it[WALLET_BASE] ?: 0L,
+            walletBaseAt = it[WALLET_BASE_AT] ?: 0L
         )
     }
 
@@ -297,6 +303,14 @@ class SettingsStore(private val ctx: Context) {
     suspend fun setAvatar(v: String) { ctx.dataStore.edit { it[AVATAR] = v } }
     suspend fun setAvatarPath(v: String) { ctx.dataStore.edit { it[AVATAR_PATH] = v } }
     suspend fun setBalanceAdjust(v: Long) { ctx.dataStore.edit { it[BAL_ADJ] = v } }
+
+    /** 设定钱包余额基准（分）与设定时刻：之后余额 = 基准 − 设定时刻之后的支出 */
+    suspend fun setWalletBalance(base: Long, at: Long) {
+        ctx.dataStore.edit { it[WALLET_BASE] = base; it[WALLET_BASE_AT] = at }
+    }
+    suspend fun clearWalletBalance() {
+        ctx.dataStore.edit { it[WALLET_BASE] = 0L; it[WALLET_BASE_AT] = 0L }
+    }
 }
 
 object CapturePrefs {
@@ -365,7 +379,11 @@ data class AppSettings(
     /** 相册头像的本地绝对路径（为空则用 emoji 头像） */
     val avatarPath: String = "",
     /** 剩余资产的人工校正量（分）：只在「我的」页加总，不动任何账单 */
-    val balanceAdjust: Long = 0L
+    val balanceAdjust: Long = 0L,
+    /** 钱包余额基准（分）：用户填的真实余额；0 且 walletBaseAt=0 表示从未设置 */
+    val walletBase: Long = 0L,
+    /** 设定钱包余额的时刻（毫秒）：只有此后的支出从余额里扣 */
+    val walletBaseAt: Long = 0L
 )
 
 @Serializable
@@ -461,6 +479,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAvatar(v: String) { viewModelScope.launch { store.setAvatar(v) } }
     fun setAvatarPath(v: String) { viewModelScope.launch { store.setAvatarPath(v) } }
     fun setBalanceAdjust(v: Long) { viewModelScope.launch { store.setBalanceAdjust(v) } }
+    fun setWalletBalance(base: Long, at: Long) { viewModelScope.launch { store.setWalletBalance(base, at) } }
+    fun clearWalletBalance() { viewModelScope.launch { store.clearWalletBalance() } }
 
     fun discardPending(p: Pending) {
         viewModelScope.launch { dao.deletePending(p) }

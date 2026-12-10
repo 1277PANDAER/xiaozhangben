@@ -100,6 +100,12 @@ fun ProfileScreen(
     val firstAt = remember(expenseTxs) { expenseTxs.minOfOrNull { it.at } ?: 0L }
     val streak = remember(days) { streakOf(days) }
     val avg = if (dayCount > 0) totalExpense / dayCount else 0L
+    // 钱包余额：设定过就有值（余额 = 基准 − 设定时刻之后的支出）；没设过为 null
+    val walletSet = settings.walletBaseAt > 0L
+    val spentAfterSet = remember(expenseTxs, settings.walletBaseAt) {
+        if (!walletSet) 0L else expenseTxs.filter { it.at > settings.walletBaseAt }.sumOf { it.amount }
+    }
+    val walletBalance = if (walletSet) settings.walletBase - spentAfterSet else 0L
     val monthExpense = remember(expenseTxs) {
         val ms = monthStart()
         expenseTxs.filter { it.at >= ms }.sumOf { it.amount }
@@ -112,6 +118,8 @@ fun ProfileScreen(
 
     var editProfile by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf(false) }
+    var balEdit by remember { mutableStateOf(false) }
+    var balInput by remember { mutableStateOf("") }
     var nick by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf("") }
 
@@ -296,17 +304,43 @@ fun ProfileScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("总记录支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // —— 余额（可编辑，大字）——
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("余额", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "修改余额",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    money(totalExpense),
-                    fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChip(count.toString() + " 笔", MaterialTheme.colorScheme.primary)
-                    PillChip("日均 " + money(avg), MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            // 打开时预填「当前显示余额」，方便微调；没设过就填 0
+                            balInput = if (walletSet) amountText(walletBalance) else ""
+                            balEdit = true
+                        }
+                        .padding(horizontal = 2.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        if (walletSet) money(walletBalance) else "设置余额",
+                        fontSize = if (walletSet) 34.sp else 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (!walletSet) MaterialTheme.colorScheme.primary
+                        else if (walletBalance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                // —— 总记录支出（次要，小字）——
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "总记录支出 " + money(totalExpense) + " · " + count + " 笔",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -434,6 +468,52 @@ fun ProfileScreen(
                 TextButton(onClick = { CaptureService.openListenerSettings(ctx) }) { Text("去开启") }
             },
             dismissButton = { TextButton(onClick = { diag = false }) { Text("知道了") } }
+        )
+    }
+
+    if (balEdit) {
+        AlertDialog(
+            onDismissRequest = { balEdit = false },
+            title = { Text(if (walletSet) "修改余额" else "设置余额") },
+            text = {
+                Column {
+                    Text(
+                        "填你现在钱包 / 余额宝里实际有多少。之后每记一笔支出会自动从这里扣。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = balInput,
+                        onValueChange = { balInput = sanitizeAmount(it) },
+                        label = { Text("实际余额（元）") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (walletSet) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "设定于 " + fmtDateCN(settings.walletBaseAt) + "，之后已花 " + money(spentAfterSet),
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setWalletBalance(centsFromInput(balInput), System.currentTimeMillis())
+                    balEdit = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                Row {
+                    if (walletSet) {
+                        TextButton(onClick = { vm.clearWalletBalance(); balEdit = false }) { Text("清除") }
+                    }
+                    TextButton(onClick = { balEdit = false }) { Text("取消") }
+                }
+            }
         )
     }
 
