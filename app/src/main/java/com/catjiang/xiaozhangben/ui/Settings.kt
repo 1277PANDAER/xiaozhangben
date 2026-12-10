@@ -404,37 +404,14 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
     var editingCat by remember { mutableStateOf<Category?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Category?>(null) }
-    // 当前查看的分类类型：0 支出 / 1 收入（之前混在一起，分不清哪个属于哪边）
-    var kind by remember { mutableIntStateOf(0) }
+    // 只记支出：分类管理固定看支出分类，不再有收入分类入口
+    val kind = 0
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回") }
             Text("分类管理", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.weight(1f))
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(3.dp)
-            ) {
-                listOf(0 to "支出", 1 to "收入").forEach { (v, label) ->
-                    val on = kind == v
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .clickable { kind = v }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            label, fontSize = 12.sp,
-                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
             Spacer(Modifier.width(8.dp))
         }
         LazyColumn(

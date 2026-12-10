@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -131,7 +132,8 @@ fun AddEditSheet(
     var amountInput by remember { mutableStateOf(if (editing != null && editing.amount > 0) inputFromCents(editing.amount) else "") }
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var type by remember { mutableIntStateOf(editing?.type ?: 0) }
+    // 只记支出：type 恒为 0（收入概念已从界面移除，历史数据仍保留在库里）
+    var type by remember { mutableIntStateOf(0) }
     var catId by remember { mutableStateOf(editing?.catId ?: "") }
     var dateYmd by remember { mutableLongStateOf(if (editing != null) dayStart(editing.at) else dayStart(openedAt)) }
     var h by remember { mutableIntStateOf(if (editing != null) hourOf(editing.at) else hourOf(openedAt)) }
@@ -142,28 +144,15 @@ fun AddEditSheet(
     var showDate by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
-    var swipeAcc by remember { mutableFloatStateOf(0f) }
-    val swipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
     val body: @Composable (Modifier) -> Unit = { outer ->
         Column(outer) {
         Column(
             Modifier
-                .weight(1f)
+                // fill=false：内容少时不强行撑满（否则备注和保存之间出现大片空白）；
+                // 内容超出时由 verticalScroll 滚动
+                .weight(1f, fill = false)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
-                .pointerInput(editing) {
-                    if (editing == null) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { swipeAcc = 0f },
-                            onDragCancel = { swipeAcc = 0f },
-                            onDragEnd = {
-                                if (swipeAcc <= -swipeThreshold && type == 0) { type = 1; catId = "" }
-                                else if (swipeAcc >= swipeThreshold && type == 1) { type = 0; catId = "" }
-                                swipeAcc = 0f
-                            }
-                        ) { _, drag -> swipeAcc += drag }
-                    }
-                }
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -171,36 +160,6 @@ fun AddEditSheet(
                     fontSize = 17.sp, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f)
                 )
-                if (editing == null) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(3.dp)
-                    ) {
-                        listOf(0 to "支出", 1 to "收入").forEach { (v, label) ->
-                            val on = type == v
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable {
-                                        if (type != v) {
-                                            type = v
-                                            catId = ""
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    label, fontSize = 12.sp,
-                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -247,23 +206,12 @@ fun AddEditSheet(
             Spacer(Modifier.height(12.dp))
 
             Text(
-                "选择分类 · 左右滑动切换支出/收入",
+                "选择分类",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
-            androidx.compose.animation.AnimatedContent(
-                targetState = type,
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(260)) { it * dir } +
-                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(260)) { -it * dir } +
-                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)))
-                },
-                label = "typeSwitch"
-            ) { t ->
             Column {
-            cats.filter { it.kind == t }.chunked(4).forEach { row ->
+            cats.filter { it.kind == type }.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { c ->
                         val on = c.id == catId
@@ -293,7 +241,6 @@ fun AddEditSheet(
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(10.dp))
-            }
             }
             }
 
@@ -344,8 +291,8 @@ fun AddEditSheet(
                         vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type))
                         Toast.makeText(ctx, "已保存修改", Toast.LENGTH_SHORT).show()
                     } else {
-                        vm.addTx(catId, amount, note.trim(), occurred, type)
-                        Toast.makeText(ctx, "已记一笔 " + (if (type == 1) "+" else "-") + money(amount), Toast.LENGTH_SHORT).show()
+                        vm.addTx(catId, amount, note.trim(), occurred, 0)
+                        Toast.makeText(ctx, "已记一笔 " + money(amount), Toast.LENGTH_SHORT).show()
                     }
                     onDismiss()
                 },
@@ -365,9 +312,7 @@ fun AddEditSheet(
                 shape = shape,
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 22.dp,
-                // 不设固定上限：高度由外层 fillMaxHeight 决定，键盘弹出时自动收缩，
-                // 内容区自己滚动，底栏保存按钮始终留在可见区内
-                modifier = Modifier.fillMaxWidth().fillMaxHeight()
+                modifier = Modifier.fillMaxWidth()
             ) {
                 body(Modifier.fillMaxWidth())
             }
@@ -493,17 +438,13 @@ private fun FloatingAddDialog(
                         indication = null
                     ) { shown = false }
             )
-            // 卡片高度必须跟着「键盘弹出后的可用高度」走：固定 heightIn(max=700.dp) 时
-            // 键盘一弹可用区只剩约 569dp，卡片底部（含保存按钮）就落到键盘下面。
-            // 用 fillMaxHeight + 外层 imePadding，卡片永远装得进可见区。
-            Box(
+            // 卡片高度：宽度撑满、高度跟随内容，但**上限由外层 imePadding 的 Box 决定**
+            // （不用固定 dp 上限——键盘弹出后可用区只有约 569dp，固定值会让底部落进键盘里）。
+            // 内容超出可用区时由内部 verticalScroll 兜住，保存按钮固定在底栏。
+            BoxWithConstraints(
                 Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
-                    .fillMaxHeight()
-                    // 底边多留 12dp：键盘弹出时保存按钮紧贴键盘上沿（实测按钮底 1563 / 键盘顶 1564），
-                    // 没有间隙时按钮看起来像被切掉一半
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
                     .graphicsLayer {
                         val s = 0.06f + 0.94f * p
                         scaleX = s * (1f + 0.05f * (1f - p))
@@ -512,9 +453,12 @@ private fun FloatingAddDialog(
                         alpha = (p * 1.8f).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0.5f, 1.16f)
                     }
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
             ) {
                 val radius = androidx.compose.ui.unit.lerp(150.dp, 24.dp, p.coerceIn(0f, 1f))
-                content(RoundedCornerShape(radius))
+                Box(Modifier.heightIn(max = maxHeight)) {
+                    content(RoundedCornerShape(radius))
+                }
             }
         }
     }

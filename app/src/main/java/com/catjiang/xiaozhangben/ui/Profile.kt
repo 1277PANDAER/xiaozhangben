@@ -93,31 +93,25 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
 
     val expenseTxs = remember(txs) { txs.filter { it.type == 0 } }
-    val incomeTxs = remember(txs) { txs.filter { it.type == 1 } }
     val totalExpense = remember(expenseTxs) { expenseTxs.sumOf { it.amount } }
-    val totalIncome = remember(incomeTxs) { incomeTxs.sumOf { it.amount } }
-    // 账面结余（收入 − 支出）与「剩余资产」分开：后者还要加上人工校正量
-    val calcBalance = totalIncome - totalExpense
-    val balance = calcBalance + settings.balanceAdjust
-    val count = txs.size
-    val days = remember(txs) { txs.map { dayStart(it.at) }.distinct().sorted() }
+    val count = expenseTxs.size
+    val days = remember(expenseTxs) { expenseTxs.map { dayStart(it.at) }.distinct().sorted() }
     val dayCount = days.size
-    val firstAt = remember(txs) { txs.minOfOrNull { it.at } ?: 0L }
+    val firstAt = remember(expenseTxs) { expenseTxs.minOfOrNull { it.at } ?: 0L }
     val streak = remember(days) { streakOf(days) }
     val avg = if (dayCount > 0) totalExpense / dayCount else 0L
     val monthExpense = remember(expenseTxs) {
         val ms = monthStart()
         expenseTxs.filter { it.at >= ms }.sumOf { it.amount }
     }
-    val monthIncome = remember(incomeTxs) {
+    // 本月最后一天记了几笔：用来替代原来的「本月结余」，只讲支出
+    val monthCount = remember(expenseTxs) {
         val ms = monthStart()
-        incomeTxs.filter { it.at >= ms }.sumOf { it.amount }
+        expenseTxs.count { it.at >= ms }
     }
 
     var editProfile by remember { mutableStateOf(false) }
     var diag by remember { mutableStateOf(false) }
-    var balEdit by remember { mutableStateOf(false) }
-    var balInput by remember { mutableStateOf("") }
     var nick by remember { mutableStateOf("") }
     var avatar by remember { mutableStateOf("") }
 
@@ -302,37 +296,17 @@ fun ProfileScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("剩余资产", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "校正剩余资产",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    // 与主页「结余」（仅所选时间段）区分：这里是全部历史的收入 − 支出
-                    Text("全部账单", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            balInput = balanceInput(balance)
-                            balEdit = true
-                        }
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        money(balance),
-                        fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
-                        color = if (balance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
-                    )
-                }
+                Text("总记录支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    money(totalExpense),
+                    fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChip("总记录支出 " + money(totalExpense), MaterialTheme.colorScheme.error)
+                    PillChip(count.toString() + " 笔", MaterialTheme.colorScheme.primary)
+                    PillChip("日均 " + money(avg), MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -356,11 +330,9 @@ fun ProfileScreen(
             // 「共 N 天」与主卡、记账天数卡重复，改成说清日均口径
             StatCard("日均支出", money(avg), "按记账日均摊", Modifier.weight(1f))
             StatCard(
-                "本月结余", money(monthIncome - monthExpense),
-                // v1.8.9 起汇总位不露收入，这里保持一致，只说口径
-                "本月收入 − 支出",
-                Modifier.weight(1f),
-                if (monthIncome - monthExpense >= 0) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                "本月支出", money(monthExpense),
+                "本月 " + monthCount + " 笔",
+                Modifier.weight(1f)
             )
         }
 
@@ -462,57 +434,6 @@ fun ProfileScreen(
                 TextButton(onClick = { CaptureService.openListenerSettings(ctx) }) { Text("去开启") }
             },
             dismissButton = { TextButton(onClick = { diag = false }) { Text("知道了") } }
-        )
-    }
-
-    if (balEdit) {
-        AlertDialog(
-            onDismissRequest = { balEdit = false },
-            title = { Text("校正剩余资产") },
-            text = {
-                Column {
-                    Text(
-                        "账面结余（收入 − 支出）" + money(calcBalance),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = balInput,
-                        onValueChange = { balInput = signedAmountInput(it) },
-                        label = { Text("实际余额（元）") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "填你现在钱包里实际有多少，差额只改这个数字，不会生成账单。",
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (settings.balanceAdjust != 0L) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "已校正 " + money(settings.balanceAdjust),
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = {
-                                vm.setBalanceAdjust(0L)
-                                balEdit = false
-                            }) { Text("恢复账面值", fontSize = 12.sp) }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.setBalanceAdjust(centsFromSigned(balInput) - calcBalance)
-                    balEdit = false
-                }) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { balEdit = false }) { Text("取消") } }
         )
     }
 
