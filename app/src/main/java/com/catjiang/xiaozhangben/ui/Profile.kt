@@ -85,6 +85,7 @@ private val avatarChoices = listOf(
 fun ProfileScreen(
     vm: AppViewModel,
     onOpenCats: () -> Unit,
+    onOpenTrips: () -> Unit,
     onOpenTheme: () -> Unit
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -376,6 +377,7 @@ fun ProfileScreen(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FuncPill("分类管理", Modifier.weight(1f)) { onOpenCats() }
+            FuncPill("旅程", Modifier.weight(1f)) { onOpenTrips() }
             FuncPill("导出", Modifier.weight(1f)) { exportLauncher.launch("xiaozhangben-" + BuildConfig.VERSION_NAME + ".json") }
             FuncPill("导入", Modifier.weight(1f)) { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
         }

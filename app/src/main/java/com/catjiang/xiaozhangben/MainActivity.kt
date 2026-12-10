@@ -114,6 +114,7 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
     var showAdd by remember { mutableStateOf(false) }
     var editTx by remember { mutableStateOf<Tx?>(null) }
     var showCats by remember { mutableStateOf(false) }
+    var showTrips by remember { mutableStateOf(false) }
     var catFilter by rememberSaveable { mutableStateOf("") }
     var showPending by rememberSaveable { mutableStateOf(startPending) }
     var fabCenter by remember { mutableStateOf(Offset.Zero) }
@@ -239,6 +240,7 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         Box(Modifier.padding(padding)) {
             when {
                 showCats -> CategoriesScreen(vm, cats, onBack = { showCats = false })
+                showTrips -> com.catjiang.xiaozhangben.ui.TripsScreen(vm, cats, txs, onBack = { showTrips = false })
                 showPending && tab == "home" -> PendingScreen(vm, cats, onBack = { showPending = false })
                 tab == "home" -> HomeScreen(
                     cats = cats,
@@ -253,6 +255,7 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
                 else -> com.catjiang.xiaozhangben.ui.ProfileScreen(
                     vm = vm,
                     onOpenCats = { showCats = true },
+                    onOpenTrips = { showTrips = true },
                     onOpenTheme = { themePicker = true }
                 )
             }

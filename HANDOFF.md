@@ -989,3 +989,54 @@ v1.8.12 的余额是 `收入 − 支出 + 校正量`。v1.9.0 砍掉收入后，
 
 - 改 `Profile.kt` 的变量声明时用 patch 容易把相邻的 `monthExpense` 块头覆盖掉（本次发生过，编译报语法错）→ 改完立刻读回确认
 - `AlertDialog.dismissButton` 里塞多个 TextButton 要包一层 `Row`，否则布局会挤在一起
+
+## 60. v1.10.0（2026-12-10）— 旅程归纳（trips）
+
+### 需求与关键约束
+
+用户原话：出去玩想记录这次旅游花费，新建一次归纳，支出**可以选择**归入，结束后不再出现。
+
+**中途用户特别纠正过一次**：「不是所有支出都记录到这次归纳，而是我可以选择计入」——
+所以**默认值必须是「不归入」**，绝不能因为「存在进行中的旅程」就自动归入。
+旅游期间买的非旅游相关东西不该被算进去。这条是硬约束，后续别改成自动。
+
+### 数据结构
+
+```kotlin
+@Entity(tableName = "trips")
+data class Trip(id, name, startAt, endAt: Long?, created, updated, deletedAt)
+// transactions 新增：val tripId: Long? = null   // null = 不归入
+```
+
+- `endAt == null` → 进行中（会出现在记一笔的选择器里）
+- `endAt != null` → 已结束（不再出现，但已归入的账单保留归属）
+- Room 5→6，`MIGRATION_5_6` 手写：建 trips 表 + `ALTER TABLE transactions ADD COLUMN tripId INTEGER`
+- 导出 schema `app/schemas/.../6.json`（exportSchema = true 自动生成，已入库）
+
+### DAO / VM
+
+- `tripFlow()` 全部旅程（按 startAt 倒序）、`activeTripFlow()` 只进行中
+- `insertTrip` / `updateTrip` / `softDeleteTrip` / `unlinkTrip`
+- `deleteTrip()`：先 `unlinkTrip(id)` 把账单 tripId 置空，再软删旅程 —— **账单一条不删**
+- `addTx(..., tripId)` / `setTxTrip(tx, tripId?)`
+
+### UI
+
+- 新文件 `ui/Trips.kt`：列表 + 新建 + 查看账单 + 结束 + 删除
+- 「我的」→ 常用 → **旅程**（`FuncPill`，与分类管理/导出/导入同一行）
+- `Sheet.kt` 记一笔：`FormRow("归入旅程", value = 旅程名 ?: "不归入")`，只在 `tripOptions` 非空时渲染
+  - `tripOptions` = 进行中的旅程 + （编辑时）这笔原本归属的已结束旅程（保证编辑老账单不丢归属）
+- 选择弹窗第一项固定是「不归入」，选中项打勾
+
+### 真机验证（老库 v5 直接升级）
+
+迁移后 `user_version=6`、trips 表结构正确、`transactions.tripId` 存在、**214 笔 / ¥5568.83 一条没丢、零崩溃**。
+功能链路：新建 → 记一笔默认「不归入」→ 选中后保存 `tripId=1` → 列表汇总 ¥88 / 1 笔 → 结束 → 记一笔不再出现该行 → 历史归属仍在。
+测试数据已清（删测试旅程与那笔 ¥88），库回到 214 笔 / ¥5568.83。
+
+### 坑
+
+- `input text` 传中文会抛 `NullPointerException: Attempt to get length of null array`（Flyme 还弹「温馨提醒」），
+  自动化测试请用 ASCII 名字
+- `AlertDialog` / `Icon` / `Icons` / `clip` / `collectAsStateWithLifecycle` 在 Sheet.kt 里原本没 import，加了新 UI 要补
+- 把 `tripOptions` 定义在 `body` lambda 内部会导致外部选择弹窗访问不到 —— 必须提到 `AddEditSheet` 顶层作用域

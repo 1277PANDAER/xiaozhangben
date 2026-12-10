@@ -38,7 +38,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.catjiang.xiaozhangben.data.AppViewModel
+import com.catjiang.xiaozhangben.data.Trip
 import com.catjiang.xiaozhangben.data.Category
 import com.catjiang.xiaozhangben.data.Tx
 import kotlin.math.abs
@@ -127,6 +133,8 @@ fun AddEditSheet(
     rootSize: IntSize? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val trips by vm.trips.collectAsStateWithLifecycle()
+    val activeTrips by vm.activeTrips.collectAsStateWithLifecycle()
     val openedAt = remember { System.currentTimeMillis() }
     var amount by remember { mutableLongStateOf(editing?.amount ?: 0L) }
     var amountInput by remember { mutableStateOf(if (editing != null && editing.amount > 0) inputFromCents(editing.amount) else "") }
@@ -140,9 +148,22 @@ fun AddEditSheet(
     var m by remember { mutableIntStateOf(if (editing != null) minuteOf(editing.at) else minuteOf(openedAt)) }
     var s by remember { mutableIntStateOf(if (editing != null) secondOf(editing.at) else secondOf(openedAt)) }
     var note by remember { mutableStateOf(editing?.note ?: "") }
+    // 旅程归属：默认 null（不归入），由用户手动选，绝不自动计入
+    var tripId by remember { mutableStateOf(editing?.tripId) }
+    var showTripPick by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+
+    // 旅程选项：进行中的旅程；编辑时若这笔原本归在已结束的旅程，也要列出来以保留归属
+    val tripOptions = remember(activeTrips, trips, editing) {
+        val base = activeTrips.toMutableList()
+        val cur = editing?.tripId
+        if (cur != null && base.none { it.id == cur }) {
+            trips.firstOrNull { it.id == cur }?.let { base.add(it) }
+        }
+        base
+    }
 
     val body: @Composable (Modifier) -> Unit = { outer ->
         Column(outer) {
@@ -251,6 +272,18 @@ fun AddEditSheet(
                 onClick = { showDate = true }
             )
 
+            // 旅程归纳：只有存在「进行中」的旅程（或这笔原本就归在某旅程）时才显示这一行。
+            // 默认「不归入」——买的东西和这趟旅游无关就不选，绝不自动计入。
+            if (tripOptions.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                FormRow(
+                    label = "归入旅程",
+                    value = tripOptions.firstOrNull { it.id == tripId }?.name ?: "不归入",
+                    accent = tripId != null,
+                    onClick = { showTripPick = true }
+                )
+            }
+
             if (editing != null) {
                 Spacer(Modifier.height(10.dp))
                 FormRow(
@@ -288,11 +321,16 @@ fun AddEditSheet(
                     if (catId.isEmpty()) { Toast.makeText(ctx, "请选择分类", Toast.LENGTH_SHORT).show(); return@Button }
                     val occurred = combine(dateYmd, h, m, s)
                     if (editing != null) {
-                        vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type))
+                        vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type, tripId = tripId))
                         Toast.makeText(ctx, "已保存修改", Toast.LENGTH_SHORT).show()
                     } else {
-                        vm.addTx(catId, amount, note.trim(), occurred, 0)
-                        Toast.makeText(ctx, "已记一笔 " + money(amount), Toast.LENGTH_SHORT).show()
+                        vm.addTx(catId, amount, note.trim(), occurred, 0, tripId)
+                        val tripName = activeTrips.firstOrNull { it.id == tripId }?.name
+                        Toast.makeText(
+                            ctx,
+                            "已记一笔 " + money(amount) + (if (tripName != null) " · " + tripName else ""),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     onDismiss()
                 },
@@ -366,6 +404,48 @@ fun AddEditSheet(
                 showTime = false
             },
             onDismiss = { showTime = false }
+        )
+    }
+
+    // 旅程选择：默认「不归入」，用户主动挑才计入
+    if (showTripPick) {
+        val options = listOf<Trip?>(null) + tripOptions
+        AlertDialog(
+            onDismissRequest = { showTripPick = false },
+            title = { Text("归入哪次旅程") },
+            text = {
+                Column {
+                    Text(
+                        "只有和这趟旅游相关的支出才需要归入，其余保持「不归入」。",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    options.forEach { opt ->
+                        val sel = (opt?.id) == tripId
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { tripId = opt?.id; showTripPick = false }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                opt?.name ?: "不归入",
+                                fontSize = 14.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (sel) Icon(
+                                Icons.Filled.Check, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTripPick = false }) { Text("关闭") } }
         )
     }
 }
