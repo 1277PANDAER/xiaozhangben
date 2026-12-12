@@ -14,8 +14,8 @@ android {
         applicationId = "com.catjiang.xiaozhangben"
         minSdk = 29
         targetSdk = 35
-        versionCode = 68
-        versionName = "1.12.0"
+        versionCode = 69
+        versionName = "1.12.1"
     }
 
     buildTypes {

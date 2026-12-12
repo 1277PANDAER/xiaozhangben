@@ -311,7 +311,8 @@ fun HomeScreen(
             onDismiss = { actionTx = null; actionDelete = false },
             onEdit = { actionTx = null; actionDelete = false; onEdit(t) },
             onDelete = { actionTx = null; actionDelete = false; onDelete(t) },
-            onAskDelete = { actionDelete = true }
+            onAskDelete = { actionDelete = true },
+            onBack = { actionDelete = false }
         )
     }
 }
@@ -328,7 +329,8 @@ private fun TxActionDialog(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onAskDelete: () -> Unit
+    onAskDelete: () -> Unit,
+    onBack: () -> Unit
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -440,7 +442,7 @@ private fun TxActionDialog(
                                     Spacer(Modifier.height(14.dp))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         OutlinedButton(
-                                            onClick = { onAskDelete },
+                                            onClick = onBack,
                                             modifier = Modifier.weight(1f).height(44.dp),
                                             shape = RoundedCornerShape(14.dp)
                                         ) { Text("返回") }
