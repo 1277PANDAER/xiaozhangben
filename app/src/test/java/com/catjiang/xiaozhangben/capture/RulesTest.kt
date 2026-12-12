@@ -69,6 +69,30 @@ class RulesTest {
         assertEquals(850L, parse(wx, "微信支付", "消费 8.5元")!!.amount)
     }
 
+    @Test
+    fun `多金额_优先取实付而不是原价或优惠`() {
+        val c = parse(wx, "微信支付", "商品原价￥100.00，优惠￥10.00，实付￥90.00\n商户名称：测试商户")
+        assertEquals(9000L, c!!.amount)
+    }
+
+    @Test
+    fun `多金额_已支付标签优先`() {
+        val c = parse(ali, "支付成功", "订单金额￥88.00 已支付￥80.00 优惠￥8.00")
+        assertEquals(8000L, c!!.amount)
+    }
+
+    @Test
+    fun `多金额_无实付标签时跳过原价`() {
+        val c = parse(wx, "微信支付", "原价￥100.00 支付￥90.00")
+        assertEquals(9000L, c!!.amount)
+    }
+
+    @Test
+    fun `收款码和到账通知_即使带支付词也必须拒绝`() {
+        assertNull(parse(wx, "微信支付", "收款码到账通知 ￥100.00"))
+        assertNull(parse(ali, "账单提醒", "你收到转账￥200.00"))
+    }
+
     // ---------- 应拒绝（宁缺勿噪） ----------
 
     @Test

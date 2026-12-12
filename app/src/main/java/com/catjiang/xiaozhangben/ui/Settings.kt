@@ -485,9 +485,9 @@ fun CategoriesScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit)
             initial = editingCat,
             defaultKind = kind,
             onDismiss = { adding = false; editingCat = null },
-            onSave = { name, icon, k ->
+            onSave = { name, icon ->
                 val e = editingCat
-                if (e == null) vm.addCat(name, icon, k) else vm.saveCat(e.copy(name = name, icon = icon, kind = k))
+                if (e == null) vm.addCat(name, icon, 0) else vm.saveCat(e.copy(name = name, icon = icon, kind = 0))
                 adding = false
                 editingCat = null
             }
@@ -512,11 +512,12 @@ fun CategoryDialog(
     initial: Category?,
     defaultKind: Int = 0,
     onDismiss: () -> Unit,
-    onSave: (String, String, Int) -> Unit
+    onSave: (String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var icon by remember { mutableStateOf(initial?.icon ?: Defaults.emojiChoices[15]) }
-    var catKind by remember { mutableIntStateOf(initial?.kind ?: defaultKind) }
+    // 只记支出：数据库保留 kind 字段兼容历史数据，但新分类固定为支出分类
+    val catKind = 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -532,33 +533,7 @@ fun CategoryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("归属", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(10.dp))
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(3.dp)
-                    ) {
-                        listOf(0 to "支出分类", 1 to "收入分类").forEach { (v, label) ->
-                            val on = catKind == v
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable { catKind = v }
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    label, fontSize = 11.sp,
-                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
+                Text("仅用于支出记账", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 Defaults.emojiChoices.chunked(6).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -584,7 +559,7 @@ fun CategoryDialog(
         confirmButton = {
             TextButton(onClick = {
                 val n = name.trim()
-                if (n.isNotEmpty()) onSave(n, icon, catKind)
+                if (n.isNotEmpty()) onSave(n, icon)
             }) { Text(if (initial == null) "添加" else "保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }

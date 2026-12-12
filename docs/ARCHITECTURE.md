@@ -22,16 +22,17 @@
 
 状态集中在 `AppViewModel`（`XzbApp` 持有单例），UI 只读 `StateFlow` / `Flow`，不做跨屏全局变量。
 
-## 数据模型（Room v4）
+## 数据模型（Room v6）
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
 | `transactions` | `id`(自增)、`catId`、`amount`(**单位：分**)、`note`、`at`(发生时间)、`created`、`src`(0 手动 / 1 自动)、`uid`(32 位唯一)、`deletedAt` | 账单主表；`uid` 为跨设备唯一标识，删除走软删除 |
 | `categories` | `id`(String，内置 `e1`…`e8`，自建 `c<时间戳>`)、`name`、`icon`(emoji 码点)、`locked`、`sort`、`updatedAt`、`deletedAt` | 「其他」`locked=1` 不可删 |
 | `pendings` | `channel`、`amount`、`merchant`、`catId`、`at`(支付时间)、`created`(入队时间) | 待确认队列；**显示用 `at`，不是 `created`** |
-| `signals` | `key` = `包名\|通知key\|时间戳\|金额` | 去重指纹，防止同一笔通知重复入账 |
+| `signals` | `key` = `包名\|通知key\|时间戳\|金额` | 去重指纹；通过 `@Transaction acceptCaptured()` 与待确认插入原子提交 |
+| `trips` | `id`、`name`、`startAt`、`endAt`、`created`、`updated`、`deletedAt` | v1.10.1 起界面已停用，但实体/表/迁移必须保留，不能回滚数据库版本 |
 
-迁移：`MIGRATION_1_2` / `2_3` / `3_4` 均为手写 SQL，`exportSchema=true`，schema 快照在 `app/schemas/`。
+迁移：`MIGRATION_1_2` / `2_3` / `3_4` / `4_5` / `5_6` 均为手写 SQL，`exportSchema=true`，schema 快照在 `app/schemas/`。
 **新增字段或改表必须同时写迁移并核对生成的 schema**，否则老用户升级会闪退。
 
 ## 自动抓取链路

@@ -130,14 +130,15 @@ class CaptureService : NotificationListenerService() {
         if (c.channel == "wechat" && !wx) return
         if (c.channel == "alipay" && !ali) return
         val sig = "$sigBase|${c.amount}"
-        if (dao.hasSignal(sig) > 0) { log("去重(同一事件) -¥** ${channelOf(pkg)}"); return }
         val cats = dao.catFlow().first()
         val catId = Rules.suggest(cats, title + text + c.merchant)
-        dao.insertPending(
-            Pending(channel = c.channel, amount = c.amount, merchant = c.merchant, catId = catId, at = ts, created = System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val accepted = dao.acceptCaptured(
+            Pending(channel = c.channel, amount = c.amount, merchant = c.merchant, catId = catId, at = ts, created = now),
+            Signal(sig, now)
         )
-        dao.putSignal(Signal(sig, System.currentTimeMillis()))
-        dao.pruneSignals(System.currentTimeMillis() - 7 * 24 * 3600_000L)
+        if (!accepted) { log("去重(同一事件) -¥** ${channelOf(pkg)}"); return }
+        dao.pruneSignals(now - 7 * 24 * 3600_000L)
         markLast()
         log("命中${if (selfTest) "[自测]" else ""}${if (fromSweep) "[补捞]" else ""} ${channelOf(pkg)} -¥** ${redact(c.merchant)} | ${redact(title)}")
         notifyReview(c)

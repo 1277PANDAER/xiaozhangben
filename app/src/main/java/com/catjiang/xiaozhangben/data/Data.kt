@@ -21,6 +21,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import androidx.room.Update
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -183,8 +184,23 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM signals WHERE key = :k")
     suspend fun hasSignal(k: String): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putSignal(s: Signal)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun putSignalIgnore(s: Signal): Long
+
+    /**
+     * 原子接收一条通知：检查签名、插入待确认、写入签名必须同一事务。
+     * 返回 true = 新入队；false = 同一事件已处理过。
+     *
+     * 不能拆成 hasSignal()/insertPending()/putSignal() 三次独立调用，
+     * 否则 posted 与 sweep 并发时可能重复入队，或出现“签名写成功但待确认没插入”。
+     */
+    @Transaction
+    suspend fun acceptCaptured(pending: Pending, signal: Signal): Boolean {
+        // 先抢占事件签名；IGNORE 返回 -1 表示同一事件已被别的线程处理。
+        if (putSignalIgnore(signal) == -1L) return false
+        insertPending(pending)
+        return true
+    }
 
     @Query("DELETE FROM signals WHERE seen < :before")
     suspend fun pruneSignals(before: Long)

@@ -328,6 +328,7 @@ private fun HomePage(
     val now = nowTick
     // 摘要卡布局：false = 饼图在上、明细在下；true = 饼图在左、明细在右
     var sideLayout by rememberSaveable { mutableStateOf(false) }
+    var legendExpanded by rememberSaveable { mutableStateOf(false) }
     val start: Long
     val end: Long
     when (rangeKey) {
@@ -410,7 +411,11 @@ private fun HomePage(
                                     Text("重新筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (sideLayout) "上下排列" else "左右排列", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(4.dp))
+                                LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
+                            }
                         }
                         // 总数只在图表里出现一次（环形图中心「总支出」/ 左右布局左侧「总支出」），
                         // 不再在这里重复一行「支出 ¥xxx」
@@ -481,13 +486,14 @@ private fun HomePage(
                                 selectedIndex = legend.indexOfFirst { it.catId == catFilter },
                                 centerLabel = "总支出",
                                 centerValue = money(totalAnim.value.toLong()),
+                                chartSize = 132.dp,
                                 onSliceClick = { index ->
                                     legend.getOrNull(index)?.let { row ->
                                         onFilterChange(if (catFilter == row.catId) "" else row.catId)
                                     }
                                 }
                             )
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(4.dp))
                             if (legend.isEmpty()) {
                                 Text(
                                     "这个时间段还没有支出记录", fontSize = 13.sp,
@@ -495,7 +501,8 @@ private fun HomePage(
                                     modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
                                 )
                             }
-                            legend.forEachIndexed { idx, row ->
+                            val legendLimit = if (legendExpanded) legend.size else minOf(4, legend.size)
+                            legend.take(legendLimit).forEachIndexed { idx, row ->
                                 LegendItem(
                                     cat = catMap[row.catId],
                                     amount = row.amount,
@@ -505,6 +512,15 @@ private fun HomePage(
                                     delayMs = idx * 45,
                                     onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
                                 )
+                            }
+                            if (legend.size > 4) {
+                                TextButton(
+                                    onClick = { legendExpanded = !legendExpanded },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text(if (legendExpanded) "收起分类" else "查看全部 " + legend.size + " 类", fontSize = 11.sp)
+                                }
                             }
                         }
                     }
@@ -778,7 +794,7 @@ private fun LegendItem(
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
