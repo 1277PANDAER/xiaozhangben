@@ -1,6 +1,18 @@
 package com.catjiang.xiaozhangben.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -47,6 +59,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -94,6 +112,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.catjiang.xiaozhangben.data.Category
 import com.catjiang.xiaozhangben.data.Tx
 import com.catjiang.xiaozhangben.data.emo
@@ -125,7 +145,8 @@ fun HomeScreen(
     var customStart by rememberSaveable { mutableStateOf(0L) }
     var customEnd by rememberSaveable { mutableStateOf(0L) }
     var customOpen by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<Tx?>(null) }
+    var actionTx by remember { mutableStateOf<Tx?>(null) }
+    var actionDelete by remember { mutableStateOf(false) }
     var searchOn by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     // 0 = 时间倒序（按天分组）　1 = 金额从高到低　2 = 金额从低到高
@@ -205,7 +226,8 @@ fun HomeScreen(
                     onOpenSearch = { searchOn = true },
                     onSortChange = { sortMode = it },
                     onFilterChange = onFilterChange, onEdit = onEdit,
-                    onDelete = { pendingDelete = it },
+                    onDelete = { actionTx = it; actionDelete = true },
+                    onRowClick = { actionTx = it; actionDelete = false },
                     dayTotals = dayTotals,
                     bottomPadding = 120.dp
                 )
@@ -257,7 +279,8 @@ fun HomeScreen(
                         onOpenSearch = { searchOn = true },
                         onSortChange = { sortMode = it },
                         onFilterChange = onFilterChange, onEdit = onEdit,
-                        onDelete = { pendingDelete = it },
+                        onDelete = { actionTx = it; actionDelete = true },
+                        onRowClick = { actionTx = it; actionDelete = false },
                         dayTotals = dayTotals,
                         bottomPadding = if (pendingCount > 0) 96.dp else 24.dp
                     )
@@ -280,16 +303,188 @@ fun HomeScreen(
         }
     }
 
-    pendingDelete?.let { t ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删除这笔账单？") },
-            text = { Text((catMap[t.catId]?.icon ?: "") + " " + (t.note.ifBlank { catMap[t.catId]?.name ?: "" }) + "　-" + money(t.amount) + "\n" + fmtDateTime(t.at)) },
-            confirmButton = {
-                TextButton(onClick = { onDelete(t); pendingDelete = null }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+    actionTx?.let { t ->
+        TxActionDialog(
+            tx = t,
+            cat = catMap[t.catId],
+            deleteConfirm = actionDelete,
+            onDismiss = { actionTx = null; actionDelete = false },
+            onEdit = { actionTx = null; actionDelete = false; onEdit(t) },
+            onDelete = { actionTx = null; actionDelete = false; onDelete(t) },
+            onAskDelete = { actionDelete = true }
         )
+    }
+}
+
+/**
+ * 账单单击操作层：遮罩渐入 + 底部面板弹簧上滑 + 选项错峰出现。
+ * 删除再切到确认态，避免单击即进编辑/删除。
+ */
+@Composable
+private fun TxActionDialog(
+    tx: Tx,
+    cat: Category?,
+    deleteConfirm: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onAskDelete: () -> Unit
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val panelP by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = if (shown) spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow) else tween(150),
+        label = "txActionPanel"
+    )
+    val scope = rememberCoroutineScope()
+    fun close(after: () -> Unit = {}) {
+        shown = false
+        scope.launch {
+            kotlinx.coroutines.delay(190)
+            onDismiss()
+            after()
+        }
+    }
+    Dialog(
+        onDismissRequest = { close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f * panelP))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { close() }
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer {
+                        translationY = (1f - panelP) * size.height * 0.45f
+                        alpha = panelP.coerceIn(0f, 1f)
+                    }
+                    .padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 80.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 10.dp,
+                    shadowElevation = 18.dp
+                ) {
+                    Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) { Text(cat?.icon ?: emo(0x1F4E6), fontSize = 21.sp) }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (tx.note.isBlank()) (cat?.name ?: "未知") else tx.note,
+                                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    (cat?.name ?: "") + "　-" + moneyAligned(tx.amount) + "　" + fmtMD(tx.at) + " " + fmtHM(tx.at),
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        AnimatedContent(
+                            targetState = deleteConfirm,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180))) togetherWith
+                                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)))
+                            },
+                            label = "txActionContent"
+                        ) { confirming ->
+                            if (!confirming) {
+                                Column {
+                                    ActionChoice(
+                                        label = "修改这笔账单",
+                                        hint = "调整金额、分类、日期或备注",
+                                        accent = MaterialTheme.colorScheme.primary,
+                                        icon = emo(0x270F),
+                                        onClick = { close(onEdit) }
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    ActionChoice(
+                                        label = "删除这笔账单",
+                                        hint = "删除前还会再确认一次",
+                                        accent = MaterialTheme.colorScheme.error,
+                                        icon = emo(0x1F5D1),
+                                        onClick = onAskDelete
+                                    )
+                                }
+                            } else {
+                                Column {
+                                    Text(
+                                        "确定删除？",
+                                        fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "删除后不会立即从统计中挽回，请确认不是误触。",
+                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        lineHeight = 18.sp
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedButton(
+                                            onClick = { onAskDelete },
+                                            modifier = Modifier.weight(1f).height(44.dp),
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) { Text("返回") }
+                                        Button(
+                                            onClick = { close(onDelete) },
+                                            modifier = Modifier.weight(1f).height(44.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                        ) { Text("确认删除") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionChoice(
+    label: String,
+    hint: String,
+    accent: Color,
+    icon: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(accent.copy(alpha = 0.07f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(icon, fontSize = 20.sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = accent)
+            Text(hint, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", fontSize = 22.sp, color = accent.copy(alpha = 0.6f))
     }
 }
 
@@ -320,6 +515,7 @@ private fun HomePage(
     onFilterChange: (String) -> Unit,
     onEdit: (Tx) -> Unit,
     onDelete: (Tx) -> Unit,
+    onRowClick: (Tx) -> Unit,
     dayTotals: Map<Long, Long>,
     bottomPadding: androidx.compose.ui.unit.Dp
 ) {
@@ -618,7 +814,7 @@ private fun HomePage(
                                 SwipeRow(
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
-                                    onClick = { onEdit(t) },
+                                    onClick = { onRowClick(t) },
                                     content = { TxRow(t, catMap[t.catId], MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant) }
                                 )
                             }
@@ -637,7 +833,7 @@ private fun HomePage(
                                 SwipeRow(
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
-                                    onClick = { onEdit(t) },
+                                    onClick = { onRowClick(t) },
                                     content = {
                                         TxRow(
                                             t, catMap[t.catId],
