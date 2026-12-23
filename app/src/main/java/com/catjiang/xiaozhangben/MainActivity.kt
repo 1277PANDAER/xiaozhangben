@@ -5,7 +5,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +15,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -23,29 +24,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.List
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.catjiang.xiaozhangben.ui.LocalArtMotion
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -71,12 +73,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.catjiang.xiaozhangben.capture.CaptureService
 import com.catjiang.xiaozhangben.data.AppViewModel
-import com.catjiang.xiaozhangben.data.Tx
 import com.catjiang.xiaozhangben.ui.AddEditSheet
 import com.catjiang.xiaozhangben.ui.CategoriesScreen
 import com.catjiang.xiaozhangben.ui.HomeScreen
 import com.catjiang.xiaozhangben.ui.PendingScreen
-import com.catjiang.xiaozhangben.ui.SettingsScreen
 import com.catjiang.xiaozhangben.ui.XzbTheme
 
 class MainActivity : ComponentActivity() {
@@ -94,9 +94,13 @@ class MainActivity : ComponentActivity() {
                 else
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+                !isThemeDark(settings.mode)
             XzbTheme(settings.mode, "blue", settings.style) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppRoot(vm, startPending)
+                    CompositionLocalProvider(LocalArtMotion provides settings.artMotion) {
+                        AppRoot(vm, startPending)
+                    }
                 }
             }
         }
@@ -110,16 +114,44 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
     val cats by vm.cats.collectAsStateWithLifecycle()
     val txs by vm.txs.collectAsStateWithLifecycle()
     val pendings by vm.pendings.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf("home") }
-    var showAdd by remember { mutableStateOf(false) }
-    var editTx by remember { mutableStateOf<Tx?>(null) }
+    var tab by rememberSaveable { mutableStateOf("bills") }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var initialDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showCats by remember { mutableStateOf(false) }
     var catFilter by rememberSaveable { mutableStateOf("") }
     var showPending by rememberSaveable { mutableStateOf(startPending) }
     var fabCenter by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
-    var settingsTaps by remember { mutableIntStateOf(0) }
     var themePicker by remember { mutableStateOf(false) }
+    var profileOpen by remember { mutableStateOf(false) }
+    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var savedPulse by remember { mutableIntStateOf(0) }
+    var savedFocusId by remember { mutableLongStateOf(-1L) }
+    var pendingFlashId by remember { mutableLongStateOf(-1L) }
+    val (billPeriod, changeBills) = com.catjiang.xiaozhangben.ui.rememberExpensePeriod(nowTick) { catFilter = "" }
+    var dayVisit by rememberSaveable { mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(showCats || showPending || tab == "stats") {
+        when {
+            showCats -> showCats = false
+            tab == "stats" -> tab = "bills"
+            else -> showPending = false
+        }
+    }
+    LaunchedEffect(pendingFlashId) {
+        if (pendingFlashId > 0) {
+            kotlinx.coroutines.delay(280)
+            savedFocusId = pendingFlashId
+            savedPulse++
+            pendingFlashId = -1L
+        }
+    }
+    LaunchedEffect(savedPulse) {
+        if (savedPulse > 0) {
+            kotlinx.coroutines.delay(650)
+            savedFocusId = -1L
+        }
+    }
     val blurRadius by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (themePicker) 16.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(220),
@@ -127,9 +159,10 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
     )
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, settings.captureOn) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
+                nowTick = System.currentTimeMillis()
                 if (settings.captureOn && CaptureService.listenerEnabled(ctx)) {
                     CaptureService.ensureRunning(ctx)
                     CaptureService.sweepNow()
@@ -147,21 +180,24 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         Modifier
             .fillMaxSize()
             .blur(blurRadius.coerceAtLeast(0.01.dp))
-            .pointerInput(Unit) {
-                // 在 Initial 阶段观察指针（抢在列表行之前），用 Handler 计时判长按；
-                // 触发后把后续事件消费掉，避免抬手时又点到下面的控件
+            .pointerInput(themePicker) {
+                // 浮层打开时不再监听：否则它和浮层的滑动/点击手势互相打架
+                if (themePicker) return@pointerInput
+                // 在 Main pass 观察指针（子控件优先消费），用 Handler 计时判长按
                 val handler = android.os.Handler(android.os.Looper.getMainLooper())
                 var fired = false
                 var moved = false
                 val trigger = Runnable { if (!moved) { fired = true; themePicker = true } }
                 awaitPointerEventScope {
                     while (true) {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        // Main pass 里子控件先拿到事件：可点击行 / 图例 / + 按钮会消费 down，
+                        // requireUnconsumed = true 让我们直接跳过它们，不再抢走「按得稍慢的点击」。
+                        val down = awaitFirstDown(requireUnconsumed = true, pass = androidx.compose.ui.input.pointer.PointerEventPass.Main)
                         fired = false
                         moved = false
                         handler.postDelayed(trigger, viewConfiguration.longPressTimeoutMillis)
                         while (true) {
-                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Main)
                             if (fired) e.changes.forEach { it.consume() }
                             val c = e.changes.firstOrNull { it.id == down.id } ?: break
                             if (!c.pressed) break
@@ -181,55 +217,71 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (!showCats) {
-                // 自绘底部导航：背景与页面同色（不出现断层），选中态是围绕图标的圆形
                 val currentSkin = com.catjiang.xiaozhangben.ui.LocalSkin.current
+                val navDivider = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        // 必须避开系统手势条：实测 1080×2400 机上不加这条时，
-                        // 「主页/我的」文字（y 2351–2389）与 + 按钮下半截（y≥2350）全部点不动
+                        .drawBehind {
+                            drawRect(
+                                color = navDivider,
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())
+                            )
+                        }
                         .navigationBarsPadding()
-                        .height(66.dp),
+                        .height(68.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     XzbNavItem(
-                        selected = tab == "home",
-                        label = "主页",
-                        onClick = { tab = "home" }
+                        selected = tab == "bills",
+                        label = "账单",
+                        onClick = { tab = "bills" }
                     ) { tint ->
-                        val s by animateFloatAsState(
-                            if (tab == "home") 1.12f else 1f,
-                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-                            label = "homeBounce"
-                        )
-                        Box(Modifier.graphicsLayer { scaleX = s; scaleY = s }) {
-                            com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "home") { t ->
-                                Icon(Icons.Filled.Home, contentDescription = "主页", tint = tint)
-                            }
-                        }
+                        Icon(Icons.Filled.List, contentDescription = "账单", tint = tint)
                     }
-
                     Box(Modifier.width(88.dp), contentAlignment = Alignment.Center) {
-                        // FabPlus 本身只负责画圆 + 上报中心点，点击必须由外层提供
+                        val fabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val pressed by fabInteraction.collectIsPressedAsState()
+                        val fabScale by animateFloatAsState(
+                            targetValue = if (pressed) 0.92f else 1f,
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                            label = "fabPress"
+                        )
                         Box(
                             Modifier
+                                .graphicsLayer { scaleX = fabScale; scaleY = fabScale }
                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                .clickable { showAdd = true },
+                                .clickable(
+                                    onClickLabel = "记一笔",
+                                    interactionSource = fabInteraction,
+                                    indication = null
+                                ) { initialDay = null; showAdd = true },
                             contentAlignment = Alignment.Center
                         ) {
                             FabPlus(onCenter = { fabCenter = it })
                         }
                     }
-
                     XzbNavItem(
-                        selected = tab == "settings",
-                        label = "我的",
-                        onClick = { settingsTaps++; tab = "settings" }
+                        selected = tab == "stats",
+                        label = "统计",
+                        onClick = { tab = "stats" }
                     ) { tint ->
-                        com.catjiang.xiaozhangben.ui.BadgedIcon(tab == "settings") { _ ->
-                            Icon(Icons.Filled.Person, contentDescription = "我的", tint = tint)
+                        Box(
+                            Modifier.size(22.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().height(18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Box(Modifier.width(4.dp).height(8.dp).clip(RoundedCornerShape(2.dp)).background(tint))
+                                Box(Modifier.width(4.dp).height(15.dp).clip(RoundedCornerShape(2.dp)).background(tint))
+                                Box(Modifier.width(4.dp).height(11.dp).clip(RoundedCornerShape(2.dp)).background(tint))
+                            }
                         }
                     }
                 }
@@ -237,45 +289,95 @@ fun AppRoot(vm: AppViewModel, startPending: Boolean = false) {
         }
     ) { padding ->
         Box(Modifier.padding(padding)) {
-            when {
-                showCats -> CategoriesScreen(vm, cats, onBack = { showCats = false })
-                showPending && tab == "home" -> PendingScreen(vm, cats, onBack = { showPending = false })
-                tab == "home" -> HomeScreen(
+            val billsVisible = tab == "bills" && !showCats && !showPending
+            val statsVisible = tab == "stats" && !showCats
+            Box(Modifier.fillMaxSize().pageLayer(billsVisible)) {
+                HomeScreen(
+                    active = billsVisible && !profileOpen && !themePicker,
+                    period = billPeriod, changePeriod = changeBills, dayVisit = dayVisit,
                     cats = cats,
                     txs = txs,
                     catFilter = catFilter,
                     pendingCount = pendings.size,
                     onFilterChange = { catFilter = it },
-                    onEdit = { editTx = it },
+                    onEdit = { editId = it.id },
                     onDelete = { vm.deleteTx(it) },
-                    onOpenPending = { showPending = true }
+                    onOpenPending = { showPending = true },
+                    pulseKey = savedPulse,
+                    pulseId = savedFocusId,
+                    avatarText = settings.avatar.ifBlank { "猫" },
+                    avatarPath = settings.avatarPath,
+                    onOpenTheme = { themePicker = true },
+                    onOpenProfile = { profileOpen = true }
                 )
-                else -> com.catjiang.xiaozhangben.ui.ProfileScreen(
-                    vm = vm,
-                    onOpenCats = { showCats = true },
-                    onOpenTheme = { themePicker = true }
+            }
+            Box(Modifier.fillMaxSize().pageLayer(statsVisible)) {
+                com.catjiang.xiaozhangben.ui.StatisticsScreen(
+                    cats = cats,
+                    txs = txs,
+                    nowTick = nowTick,
+                    onOpenTheme = { themePicker = true },
+                    artPulse = savedPulse,
+                    active = statsVisible && !themePicker,
+                    onViewDay = { day ->
+                        changeBills(com.catjiang.xiaozhangben.ui.PeriodUnit.DAY,
+                            com.catjiang.xiaozhangben.ui.daysBack(nowTick, day))
+                        catFilter = ""
+                        dayVisit++
+                        showPending = false
+                        tab = "bills"
+                    },
+                    onAddDay = { day -> initialDay = day; showAdd = true }
                 )
+            }
+            if (showCats) {
+                CategoriesScreen(vm, cats, onBack = { showCats = false })
+            }
+            if (showPending && tab == "bills") {
+                PendingScreen(vm, cats, onBack = { showPending = false })
             }
         }
     }
+    }
+    // 左侧 2/5 宽抽屉：我的信息 + 统计 + 常用功能 + 自动抓取 + 设置入口
+    if (profileOpen) {
+        com.catjiang.xiaozhangben.ui.ProfileDrawer(
+            vm = vm,
+            onDismiss = { profileOpen = false },
+            onOpenCats = { profileOpen = false; showCats = true },
+            onOpenTheme = { profileOpen = false; themePicker = true }
+        )
     }
 
     if (themePicker) {
         com.catjiang.xiaozhangben.ui.ThemePickerOverlay(
             style = settings.style,
             mode = settings.mode,
-            onPickStyle = { st, md -> vm.setStyle(st); vm.setMode(md) },
+            onPickStyle = vm::setTheme,
+            onMotionChange = vm::setArtMotion,
             onDismiss = { themePicker = false }
         )
     }
     }
 
     if (showAdd) {
-        AddEditSheet(vm, cats, null, onDismiss = { showAdd = false }, fabOrigin = fabCenter, rootSize = rootSize)
+        AddEditSheet(
+            vm, cats, null, initialDay = initialDay,
+            onDismiss = { showAdd = false },
+            fabOrigin = fabCenter,
+            rootSize = rootSize,
+            onSaved = { id -> pendingFlashId = id }
+        )
     }
-    editTx?.let { t ->
+    editId?.let { id -> txs.firstOrNull { it.id == id } }?.let { t ->
         // 编辑也走同一个居中水滴弹窗，和记一笔保持一致的外观
-        AddEditSheet(vm, cats, t, onDismiss = { editTx = null }, fabOrigin = fabCenter, rootSize = rootSize)
+        AddEditSheet(
+            vm, cats, t,
+            onDismiss = { editId = null },
+            fabOrigin = fabCenter,
+            rootSize = rootSize,
+            onSaved = { id -> pendingFlashId = id }
+        )
     }
 }
 
@@ -340,4 +442,36 @@ private fun XzbNavItem(
             color = if (selected) primary else idle
         )
     }
+}
+
+/**
+ * 页面常驻但不可见时使用：保持真实尺寸与组合状态（滚动位置、动画进度都不丢），
+ * 只是完全透明并压到最底层，由可见页盖住，因此也不会抢到点击。
+ *
+ * 必须用一个 Modifier 同时切换 alpha/zIndex；分两次 then 动态拼接会在重组后失效。
+ */
+@Composable
+private fun Modifier.pageLayer(visible: Boolean): Modifier {
+    val p = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "pageLayer"
+    )
+    return this
+        .graphicsLayer {
+            alpha = p.value
+            val s = 0.985f + 0.015f * p.value
+            scaleX = s
+            scaleY = s
+        }
+        .zIndex(if (visible) 1f else 0f)
+        .then(if (visible) Modifier else Modifier.clearAndSetSemantics { })
+}
+
+/** 「跟随系统」时与系统深色状态一致，固定深色/浅色时以设置值为准。 */
+@Composable
+private fun isThemeDark(mode: String): Boolean = when (mode) {
+    "dark" -> true
+    "light" -> false
+    else -> androidx.compose.foundation.isSystemInDarkTheme()
 }

@@ -61,10 +61,16 @@
 
 ## 主题与皮肤
 
-- `UiStyle`：`default` / `flat` / `fresh` / `retro`；`Skin` 描述该风格的卡片形状、描边、阴影、图标外框（SQUARE / CIRCLE / RING）、标题字体、导航配色、图表调色板。
+- `UiStyle`：`default` / `flat` / `fresh` / `retro` / `puppy` / `pocket`；`Skin` 描述该风格的卡片形状、描边、阴影、图标外框（SQUARE / CIRCLE / RING）、标题字体、导航配色、图表调色板。
 - `XzbTheme(mode, accent, style)`：**非默认风格使用固定配色**，深浅模式与强调色只对「默认」生效（避免风格串味）。
-- 新增 UI 必须走皮肤入口：卡片用 `SkinCard {}`、图标用 `BadgedIcon(on) { tint -> ... }`、图表色取 `skin.chart`；直接写死颜色会在四套皮肤下露馅。
-- 主题面板 `ThemePickerOverlay`：`HorizontalPager(pageCount = 1000)` 造无限循环，`graphicsLayer` 按与中心的距离算 `rotationY` / `scale` / `alpha` 做 3D 柱体；手势由根层 `pointerInput` 统一处理（详见代码注释）。
+- 新增 UI 必须走皮肤入口：卡片用 `SkinCard {}`、图标用 `BadgedIcon(on) { tint -> ... }`、图表色取 `skin.chart`；直接写死颜色会在不同皮肤下露馅。
+- `ThemePickerOverlay` 是双列、可滚动的底部面板，八个选项使用实际 `XzbTheme` 预览。`ThemeShortcut`、抽屉和根层空白长按共用一个入口状态。`setTheme` 同一次 DataStore 编辑写入 `ui_style` 与 `theme_mode`。
+- `LedgerArt` 分别加载页边和全身 VectorDrawable。`LocalArtMotion` 读取独立偏好 `art_motion`（默认开）；页面激活或保存成功触发短动画，关闭时只保留静态图案，无网络或后台循环。
+
+## 记账和查询
+
+- `ExpenseSave` 由 ViewModel 维护，界面仅在实际落库后通知成功；失败保留填写内容。金额输入校验后转换为 Long 分，不截断高位。
+- `ExpensePeriod` 统一周期和趋势计算；`ExpenseQuery` 负责筛选和排序；`ExpenseCharts` 管理分类柱状图和环形图。首页支持跨周期搜索，热力图可跳转到某天或带入补记日期。
 
 ## 关键约束
 

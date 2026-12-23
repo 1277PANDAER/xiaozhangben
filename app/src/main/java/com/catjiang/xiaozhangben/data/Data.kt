@@ -27,6 +27,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -150,8 +152,9 @@ interface AppDao {
     @Insert
     suspend fun insertTx(t: Tx): Long
 
-    @Update
-    suspend fun updateTx(t: Tx)
+    // 仅修改表单字段，不能把编辑期间已删除的记录重新写活。
+    @Query("UPDATE transactions SET catId=:category, amount=:amount, note=:note, `at`=:at, updated=:now WHERE id=:id AND deletedAt IS NULL AND type=0")
+    suspend fun editExpense(id: Long, category: String, amount: Long, note: String, at: Long, now: Long): Int
 
     @Delete
     suspend fun deleteTx(t: Tx)
@@ -317,6 +320,7 @@ val Context.dataStore by preferencesDataStore("xzb_settings")
 class SettingsStore(private val ctx: Context) {
     private val MODE = stringPreferencesKey("theme_mode")
     private val ACCENT = stringPreferencesKey("accent")
+    private val ART_MOTION = booleanPreferencesKey("art_motion")
     private val STYLE = stringPreferencesKey("ui_style")
     private val ORIENT = stringPreferencesKey("screen_orientation")
     private val NICK = stringPreferencesKey("profile_nick")
@@ -337,6 +341,7 @@ class SettingsStore(private val ctx: Context) {
             captureAli = it[CapturePrefs.ALI] ?: true,
             lastCap = it[CapturePrefs.LAST] ?: 0L,
             guideSeen = it[CapturePrefs.GUIDE] ?: false,
+            artMotion = it[ART_MOTION] ?: true,
             style = it[STYLE] ?: "default",
             orientation = it[ORIENT] ?: "portrait",
             nick = it[NICK] ?: "",
@@ -348,13 +353,15 @@ class SettingsStore(private val ctx: Context) {
         )
     }
 
-    suspend fun setMode(m: String) { ctx.dataStore.edit { it[MODE] = m } }
+    suspend fun setArtMotion(value: Boolean) { ctx.dataStore.edit { it[ART_MOTION] = value } }
+    suspend fun setTheme(style: String, mode: String) {
+        ctx.dataStore.edit { it[STYLE] = style; it[MODE] = mode }
+    }
     suspend fun setAccent(a: String) { ctx.dataStore.edit { it[ACCENT] = a } }
     suspend fun setCaptureOn(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ON] = v } }
     suspend fun setCaptureWx(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.WX] = v } }
     suspend fun setCaptureAli(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ALI] = v } }
     suspend fun setGuideSeen(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.GUIDE] = v } }
-    suspend fun setStyle(v: String) { ctx.dataStore.edit { it[STYLE] = v } }
     suspend fun setOrientation(v: String) { ctx.dataStore.edit { it[ORIENT] = v } }
     suspend fun setNick(v: String) { ctx.dataStore.edit { it[NICK] = v } }
     suspend fun setAvatar(v: String) { ctx.dataStore.edit { it[AVATAR] = v } }
@@ -428,6 +435,7 @@ data class AppSettings(
     val lastCap: Long = 0L,
     val guideSeen: Boolean = false,
     val style: String = "default",
+    val artMotion: Boolean = true,
     /** 屏幕方向："portrait" 固定竖屏（默认）/ "auto" 跟随系统 */
     val orientation: String = "portrait",
     /** 昵称 / 头像 emoji（「我的」页） */
@@ -465,6 +473,13 @@ data class BackupTx(
 @Serializable
 data class Backup(val app: String = "小账本", val schema: Int = 1, val exportedAt: String = "", val categories: List<BackupCat> = emptyList(), val transactions: List<BackupTx> = emptyList())
 
+sealed interface ExpenseSave {
+    data object Ready : ExpenseSave
+    data object Writing : ExpenseSave
+    data class Saved(val id: Long) : ExpenseSave
+    data object Failed : ExpenseSave
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDb.get(app)
     private val dao = db.dao()
@@ -484,19 +499,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addTx(catId: String, amount: Long, note: String, at: Long, type: Int = 0) {
-        viewModelScope.launch {
-            dao.insertTx(
-                Tx(
-                    catId = catId, amount = amount, note = note, at = at,
-                    created = System.currentTimeMillis(), updated = null, type = type
-                )
-            )
-        }
+    // 表单唯一写入通道：配置变化时由新界面继续观察，不捕获已销毁的 Activity。
+    private val saving = MutableStateFlow<ExpenseSave>(ExpenseSave.Ready)
+    val expenseSave = saving.asStateFlow()
+
+    fun acknowledgeSave() {
+        if (saving.value != ExpenseSave.Writing) saving.value = ExpenseSave.Ready
     }
 
-    fun updateTx(t: Tx) {
-        viewModelScope.launch { dao.updateTx(t.copy(updated = System.currentTimeMillis())) }
+    fun saveExpense(id: Long?, catId: String, amount: Long, note: String, at: Long) {
+        if (!saving.compareAndSet(ExpenseSave.Ready, ExpenseSave.Writing)) return
+        viewModelScope.launch {
+            saving.value = try {
+                require(amount > 0 && catId.isNotBlank())
+                val now = System.currentTimeMillis()
+                val saved = if (id == null) {
+                    dao.insertTx(Tx(catId = catId, amount = amount, note = note, at = at, created = now))
+                } else {
+                    check(dao.editExpense(id, catId, amount, note, at, now) == 1)
+                    id
+                }
+                ExpenseSave.Saved(saved)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                ExpenseSave.Failed
+            }
+        }
     }
 
     fun deleteTx(t: Tx) {
@@ -524,13 +553,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setMode(m: String) { viewModelScope.launch { store.setMode(m) } }
+    fun setArtMotion(value: Boolean) { viewModelScope.launch { store.setArtMotion(value) } }
+    fun setTheme(style: String, mode: String) { viewModelScope.launch { store.setTheme(style, mode) } }
     fun setAccent(a: String) { viewModelScope.launch { store.setAccent(a) } }
     fun setCaptureOn(v: Boolean) { viewModelScope.launch { store.setCaptureOn(v) } }
     fun setCaptureWx(v: Boolean) { viewModelScope.launch { store.setCaptureWx(v) } }
     fun setCaptureAli(v: Boolean) { viewModelScope.launch { store.setCaptureAli(v) } }
     fun setGuideSeen(v: Boolean) { viewModelScope.launch { store.setGuideSeen(v) } }
-    fun setStyle(v: String) { viewModelScope.launch { store.setStyle(v) } }
     fun setOrientation(v: String) { viewModelScope.launch { store.setOrientation(v) } }
     fun setNick(v: String) { viewModelScope.launch { store.setNick(v) } }
     fun setAvatar(v: String) { viewModelScope.launch { store.setAvatar(v) } }

@@ -111,13 +111,14 @@ fun PendingScreen(vm: AppViewModel, cats: List<Category>, onBack: () -> Unit) {
             }
 
             if (pendings.isEmpty()) {
-                Text(
-                    "暂无待确认的扣费\n支付后抓到通知会自动出现在这里",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 80.dp)
-                )
+                Column(Modifier.fillMaxWidth().padding(top = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LedgerArt(LocalSkin.current.style, Modifier.width(152.dp).height(100.dp), full = true)
+                    Text(
+                        "暂无待确认的扣费\n支付后抓到通知会自动出现在这里",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
             }
 
             LazyColumn(

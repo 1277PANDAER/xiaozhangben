@@ -1,13 +1,16 @@
 package com.catjiang.xiaozhangben.ui
 
 import android.widget.Toast
-import androidx.compose.animation.togetherWith
+import com.catjiang.xiaozhangben.data.ExpenseSave
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,11 +19,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,7 +44,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,15 +60,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +77,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -86,7 +84,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,7 +93,7 @@ import com.catjiang.xiaozhangben.data.AppViewModel
 import com.catjiang.xiaozhangben.data.Category
 import com.catjiang.xiaozhangben.data.Tx
 import kotlin.math.abs
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -128,25 +125,78 @@ fun AddEditSheet(
     editing: Tx?,
     onDismiss: () -> Unit,
     fabOrigin: Offset? = null,
-    rootSize: IntSize? = null
+    rootSize: IntSize? = null,
+    initialDay: Long? = null,
+    onSaved: (Long) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val openedAt = remember { System.currentTimeMillis() }
-    var amount by remember { mutableLongStateOf(editing?.amount ?: 0L) }
-    var amountInput by remember { mutableStateOf(if (editing != null && editing.amount > 0) inputFromCents(editing.amount) else "") }
+    val openedAt = rememberSaveable { System.currentTimeMillis() }
+    val initialAmount = editing?.let { inputFromCents(it.amount) }.orEmpty()
+    var amountInput by rememberSaveable { mutableStateOf(initialAmount) }
+    val amount = parseCents(amountInput)
+    val invalid = amountInput.isNotEmpty() && amount == null
+    val amountPulse = remember { Animatable(1f) }
+    LaunchedEffect(amountInput) {
+        if (amountInput.isNotEmpty()) {
+            amountPulse.stop()
+            amountPulse.snapTo(1f)
+            amountPulse.animateTo(1.018f, tween(70, easing = FastOutSlowInEasing))
+            amountPulse.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+        }
+    }
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) {
+        // 弹窗水滴滴完再要焦点，否则会被 Dialog 的入场动画吞掉
+        kotlinx.coroutines.delay(320)
+        runCatching { amountFocus.requestFocus() }
+    }
     // 只记支出：type 恒为 0（收入概念已从界面移除，历史数据仍保留在库里）
-    var type by remember { mutableIntStateOf(0) }
-    var catId by remember { mutableStateOf(editing?.catId ?: "") }
-    var dateYmd by remember { mutableLongStateOf(if (editing != null) dayStart(editing.at) else dayStart(openedAt)) }
-    var h by remember { mutableIntStateOf(if (editing != null) hourOf(editing.at) else hourOf(openedAt)) }
-    var m by remember { mutableIntStateOf(if (editing != null) minuteOf(editing.at) else minuteOf(openedAt)) }
-    var s by remember { mutableIntStateOf(if (editing != null) secondOf(editing.at) else secondOf(openedAt)) }
-    var note by remember { mutableStateOf(editing?.note ?: "") }
+    val type = 0
+    var catId by rememberSaveable { mutableStateOf(editing?.catId ?: "") }
+    var dateYmd by rememberSaveable { mutableLongStateOf(if (editing != null) dayStart(editing.at) else dayStart(initialDay ?: openedAt)) }
+    var h by rememberSaveable { mutableIntStateOf(if (editing != null) hourOf(editing.at) else hourOf(openedAt)) }
+    var m by rememberSaveable { mutableIntStateOf(if (editing != null) minuteOf(editing.at) else minuteOf(openedAt)) }
+    var s by rememberSaveable { mutableIntStateOf(if (editing != null) secondOf(editing.at) else secondOf(openedAt)) }
+    var note by rememberSaveable { mutableStateOf(editing?.note ?: "") }
     var showTime by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+    var closing by remember { mutableStateOf(false) }
+    val outcome by vm.expenseSave.collectAsStateWithLifecycle()
+    val saving = outcome != ExpenseSave.Ready
+    var discard by remember { mutableStateOf(false) }
+    val initialTime = editing?.at ?: openedAt
+    fun requestClose() {
+        if (saving || closing) return
+        if (amountInput != initialAmount || note != editing?.note.orEmpty() || catId != editing?.catId.orEmpty() ||
+            dateYmd != dayStart(editing?.at ?: initialDay ?: openedAt) || h != hourOf(initialTime) ||
+            m != minuteOf(initialTime) || s != secondOf(initialTime)) discard = true
+        else closing = true
+    }
+    LaunchedEffect(outcome) {
+        when (outcome) {
+            is ExpenseSave.Saved -> closing = true
+            ExpenseSave.Failed -> {
+                Toast.makeText(ctx, "保存失败，内容已保留，请重试", Toast.LENGTH_LONG).show()
+                vm.acknowledgeSave()
+            }
+            else -> Unit
+        }
+    }
+    val saveInteraction = remember { MutableInteractionSource() }
+    val savePressed by saveInteraction.collectIsPressedAsState()
+    val saveScale by animateFloatAsState(
+        targetValue = if (savePressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        label = "savePress"
+    )
+    // 内容在面板刚开始收起时淡出，避免“外框先走、文字还压在屏幕上”
+    val bodyAlpha by animateFloatAsState(
+        targetValue = if (closing) 0f else 1f,
+        animationSpec = tween(if (closing) 130 else 180),
+        label = "bodyAlpha"
+    )
 
     val body: @Composable (Modifier) -> Unit = { outer ->
         Column(outer) {
@@ -158,29 +208,45 @@ fun AddEditSheet(
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (editing == null) "记一笔" else "编辑账单",
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f)
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (editing == null) "记一笔" else "编辑账单",
+                        fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (editing == null) "支出金额" else "修改支出金额",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                LedgerArt(LocalSkin.current.style, Modifier.width(88.dp).height(38.dp))
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(onClickLabel = "关闭", onClick = ::requestClose),
+                    contentAlignment = Alignment.Center
+                ) { Text("×", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Spacer(Modifier.height(10.dp))
 
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp),
+                    .graphicsLayer { scaleX = amountPulse.value; scaleY = amountPulse.value }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("¥", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = amountInput,
-                    onValueChange = {
-                        amountInput = sanitizeAmount(it)
-                        amount = centsFromInput(amountInput)
-                    },
+                    onValueChange = { amountInput = it },
+                    readOnly = saving,
                     modifier = Modifier.weight(1f).focusRequester(amountFocus),
                     textStyle = TextStyle(
                         fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
@@ -200,18 +266,15 @@ fun AddEditSheet(
                     }
                 )
             }
-            Text(
-                "直接输入金额，最多两位小数",
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
+            if (invalid) Text("请输入有效金额：整数最多 7 位，小数最多 2 位", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Spacer(Modifier.height(12.dp))
 
             Text(
                 "选择分类",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
             Column {
@@ -219,25 +282,49 @@ fun AddEditSheet(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { c ->
                         val on = c.id == catId
+                        val bgShift by animateFloatAsState(
+                            targetValue = if (on) 1f else 0f,
+                            animationSpec = tween(170, easing = FastOutSlowInEasing),
+                            label = "catBg"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (on) 1.10f else 1f,
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                            label = "catScale"
+                        )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
+                                .background(
+                                    androidx.compose.ui.graphics.lerp(
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        bgShift
+                                    )
+                                )
                                 .border(
-                                    width = if (on) 2.dp else 0.dp,
-                                    color = if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    width = 1.dp + bgShift.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = bgShift.coerceIn(0f, 1f)),
                                     shape = RoundedCornerShape(16.dp)
                                 )
-                                .clickable { catId = c.id }
+                                .clickable(enabled = !saving) { catId = c.id }
                                 .padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(c.icon, fontSize = 22.sp)
+                            Text(
+                                c.icon,
+                                fontSize = 22.sp,
+                                modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                            )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 c.name, fontSize = 12.sp,
-                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                color = androidx.compose.ui.graphics.lerp(
+                                    MaterialTheme.colorScheme.onSurface,
+                                    MaterialTheme.colorScheme.primary,
+                                    bgShift.coerceIn(0f, 1f)
+                                ),
                                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -251,18 +338,17 @@ fun AddEditSheet(
             Spacer(Modifier.height(2.dp))
             FormRow(
                 label = "发生日期",
-                value = (if (dateYmd == dayStart(openedAt) && editing == null) "今天 · " else fmtDateCN(dateYmd) + " · ") + String.format(java.util.Locale.CHINA, "%02d:%02d:%02d", h, m, s),
-                onClick = { showDate = true }
+                value = if (dateYmd == dayStart(openedAt)) "今天" else fmtDateCN(dateYmd),
+                onClick = { if (!saving) showDate = true }
             )
-
+            Spacer(Modifier.height(10.dp))
+            FormRow(
+                label = "发生时间",
+                value = String.format(java.util.Locale.CHINA, "%02d:%02d:%02d", h, m, s),
+                accent = true,
+                onClick = { if (!saving) showTime = true }
+            )
             if (editing != null) {
-                Spacer(Modifier.height(10.dp))
-                FormRow(
-                    label = "发生时间",
-                    value = String.format(java.util.Locale.CHINA, "%02d:%02d:%02d", h, m, s),
-                    accent = true,
-                    onClick = { showTime = true }
-                )
                 Spacer(Modifier.height(10.dp))
                 FormRow(
                     label = "最后编辑时间",
@@ -275,6 +361,7 @@ fun AddEditSheet(
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = note,
+                readOnly = saving,
                 onValueChange = { note = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("备注") },
@@ -287,43 +374,57 @@ fun AddEditSheet(
         // —— 固定底栏：保存按钮不参与滚动，键盘弹出时整体被 imePadding 顶上来 ——
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp)) {
             Button(
+                enabled = !saving && !closing && !invalid,
                 onClick = {
-                    if (amount <= 0) { Toast.makeText(ctx, "请选择金额", Toast.LENGTH_SHORT).show(); return@Button }
-                    if (catId.isEmpty()) { Toast.makeText(ctx, "请选择分类", Toast.LENGTH_SHORT).show(); return@Button }
-                    val occurred = combine(dateYmd, h, m, s)
-                    if (editing != null) {
-                        vm.updateTx(editing.copy(catId = catId, amount = amount, note = note.trim(), at = occurred, type = type))
-                        Toast.makeText(ctx, "已保存修改", Toast.LENGTH_SHORT).show()
-                    } else {
-                        vm.addTx(catId, amount, note.trim(), occurred, 0)
-                        Toast.makeText(ctx, "已记一笔 " + money(amount), Toast.LENGTH_SHORT).show()
+                    if (closing || saving) return@Button
+                    if (amount == null || amount <= 0) {
+                        amountFocus.requestFocus()
+                        Toast.makeText(ctx, "请输入大于 0 的金额", Toast.LENGTH_SHORT).show()
+                        return@Button
                     }
-                    onDismiss()
+                    if (catId.isEmpty()) { Toast.makeText(ctx, "请选择分类", Toast.LENGTH_SHORT).show(); return@Button }
+                    focusManager.clearFocus()
+                    vm.saveExpense(editing?.id, catId, amount, note.trim(), combine(dateYmd, h, m, s))
                 },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp)
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .graphicsLayer { scaleX = saveScale; scaleY = saveScale },
+                shape = RoundedCornerShape(16.dp),
+                interactionSource = saveInteraction
             ) {
-                Text(if (editing == null) "保存" else "保存修改", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (saving) "保存中…" else if (editing == null) "保存" else "保存修改", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         }
     }
 
+    LaunchedEffect(closing) {
+        if (closing) {
+            kotlinx.coroutines.delay(230)
+            (outcome as? ExpenseSave.Saved)?.let {
+                Toast.makeText(ctx, if (editing != null) "已保存修改" else "已记一笔 " + money(amount ?: 0L),
+                    Toast.LENGTH_SHORT).show()
+                onSaved(it.id)
+                vm.acknowledgeSave()
+            }
+            onDismiss()
+        }
+    }
+
     // 记一笔与编辑账单统一用同一个居中水滴弹窗（原来编辑走 ModalBottomSheet，两套外观）
     if (fabOrigin != null && rootSize != null) {
-        FloatingAddDialog(fabOrigin, rootSize, onDismiss) { shape ->
+        FloatingAddDialog(fabOrigin, rootSize, closing, onRequestClose = ::requestClose) { shape ->
             Surface(
                 shape = shape,
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 22.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = bodyAlpha }
             ) {
                 body(Modifier.fillMaxWidth())
             }
         }
     } else {
         ModalBottomSheet(
-            onDismissRequest = onDismiss,
+            onDismissRequest = ::requestClose,
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
@@ -331,6 +432,16 @@ fun AddEditSheet(
         }
     }
 
+    if (discard) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { discard = false },
+            title = { Text("放弃未保存的修改？") },
+            confirmButton = { TextButton(onClick = { discard = false; closing = true }) {
+                Text("放弃修改", color = MaterialTheme.colorScheme.error)
+            } },
+            dismissButton = { TextButton(onClick = { discard = false }) { Text("继续填写") } }
+        )
+    }
     if (showDate) {
         val dpState = rememberDatePickerState(
             initialSelectedDateMillis = localDateToUtc(dateYmd),
@@ -409,30 +520,35 @@ data class WheelSpec(val label: String, val count: Int, val initial: Int, val on
 private fun FloatingAddDialog(
     origin: Offset,
     root: IntSize,
-    onDismiss: () -> Unit,
+    closing: Boolean,
+    onRequestClose: () -> Unit,
     content: @Composable (Shape) -> Unit
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
+    val target = if (shown && !closing) 1f else 0f
     val p by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = if (shown) spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow) else tween(150),
+        targetValue = target,
+        animationSpec = if (target == 1f) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+        else tween(190, easing = FastOutSlowInEasing),
         label = "droplet"
     )
-    LaunchedEffect(shown) {
-        if (!shown) {
-            kotlinx.coroutines.delay(180)
-            onDismiss()
-        }
-    }
     Dialog(
-        onDismissRequest = { shown = false },
+        onDismissRequest = onRequestClose,
         // decorFitsSystemWindows=false 是让 IME insets 派发进 dialog 窗口的前提；
         // 默认 true 时 imePadding() 在 Dialog 内完全无效（v1.5.4 踩过），
         // 表现为键盘弹出后备注框和保存按钮被整片挡住。
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize().imePadding()) {
+        // 部分 ROM（实测 Flyme 16）不会给 Dialog 派发 IME inset，imePadding 也拿不到
+        // 都拿不到键盘高度，卡片会伸到键盘下面。改用窗口可见区域反推键盘高度。
+        val imeBottomPx = rememberImeBottomPx()
+        val imeBottomDp = with(androidx.compose.ui.platform.LocalDensity.current) { imeBottomPx.toDp() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(bottom = imeBottomDp)
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -440,7 +556,7 @@ private fun FloatingAddDialog(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { shown = false }
+                    ) { onRequestClose() }
             )
             // 卡片高度：宽度撑满、高度跟随内容，但**上限由外层 imePadding 的 Box 决定**
             // （不用固定 dp 上限——键盘弹出后可用区只有约 569dp，固定值会让底部落进键盘里）。
@@ -455,7 +571,8 @@ private fun FloatingAddDialog(
                         // 竖向先拉长再回落，做出「水滴被拽出来」的形变
                         scaleY = s * (1f + 0.60f * (1f - p) * (1f - p))
                         alpha = (p * 1.8f).coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(0.5f, 1.16f)
+                        val ox = if (root.width > 0) (origin.x / root.width).coerceIn(0.18f, 0.82f) else 0.5f
+                        transformOrigin = TransformOrigin(ox, 1.10f)
                     }
                     .padding(horizontal = 16.dp, vertical = 24.dp)
             ) {
@@ -555,4 +672,41 @@ fun WheelDialog(
         }
         }
     }
+}
+
+/**
+ * 读 IME 底部高度。Dialog 是独立窗口，Flyme 16 上既不派发 Compose 的 WindowInsets.ime，
+ * getRootWindowInsets 也返回 0；改为从 Activity 窗口（键盘真正的 layering target）读，
+ * 再回退到「屏幕高度 - 可见区域高度」。
+ */
+@Composable
+private fun rememberImeBottomPx(): Int {
+    val view = androidx.compose.ui.platform.LocalView.current
+    var px by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(view) {
+        val activity = view.context.findActivity()
+        val target = activity?.window?.decorView ?: view.rootView
+        fun update() {
+            val insets = androidx.core.view.ViewCompat.getRootWindowInsets(target)
+            val ime = insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val visible = android.graphics.Rect()
+            target.getWindowVisibleDisplayFrame(visible)
+            val hidden = (target.rootView.height - visible.bottom).coerceAtLeast(0)
+            px = maxOf(ime, hidden)
+        }
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener { update() }
+        target.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        update()
+        onDispose { target.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
+    return px
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

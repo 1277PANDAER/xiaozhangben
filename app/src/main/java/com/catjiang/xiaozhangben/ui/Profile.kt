@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -213,8 +215,8 @@ fun ProfileScreen(
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.04f)
                         )
                     )
                 )
@@ -285,7 +287,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "记账 " + dayCount + " 天 · 当前连续 " + streak + " 天",
+                            if (streak > 0) "当前连续 " + streak + " 天" else "今天还没记账",
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -321,7 +323,7 @@ fun ProfileScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             // 打开时预填「当前显示余额」，方便微调；没设过就填 0
-                            balInput = if (walletSet) amountText(walletBalance) else ""
+                            balInput = if (walletSet) balanceInput(walletBalance) else ""
                             balEdit = true
                         }
                         .padding(horizontal = 2.dp, vertical = 1.dp)
@@ -338,7 +340,7 @@ fun ProfileScreen(
                 // —— 总记录支出（次要，小字）——
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "总记录支出 " + money(totalExpense) + " · " + count + " 笔",
+                        "总记录支出 " + money(totalExpense),
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -362,9 +364,9 @@ fun ProfileScreen(
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // 「共 N 天」与主卡、记账天数卡重复，改成说清日均口径
-            StatCard("日均支出", money(avg), "按记账日均摊", Modifier.weight(1f))
+            StatCard("日均支出", moneyAligned(avg), "按记账日均摊", Modifier.weight(1f))
             StatCard(
-                "本月支出", money(monthExpense),
+                "本月支出", moneyAligned(monthExpense),
                 "本月 " + monthCount + " 笔",
                 Modifier.weight(1f)
             )
@@ -484,7 +486,9 @@ fun ProfileScreen(
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = balInput,
-                        onValueChange = { balInput = sanitizeAmount(it) },
+                        onValueChange = { balInput = it },
+                        isError = balInput.isNotBlank() && parseCents(balInput, signed = true) == null,
+                        supportingText = { Text("可为负数，整数最多 7 位，小数最多 2 位") },
                         label = { Text("实际余额（元）") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -501,8 +505,9 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    vm.setWalletBalance(centsFromInput(balInput), System.currentTimeMillis())
+                TextButton(enabled = parseCents(balInput, signed = true) != null, onClick = {
+                    val target = parseCents(balInput, signed = true) ?: return@TextButton
+                    vm.setWalletBalance(target, System.currentTimeMillis())
                     balEdit = false
                 }) { Text("保存") }
             },
@@ -599,8 +604,8 @@ private fun PillChip(text: String, color: Color) {
 private fun StatCard(label: String, value: String, sub: String, modifier: Modifier = Modifier, valueColor: Color? = null) {
     Column(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
             .padding(14.dp)
     ) {
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -734,16 +739,241 @@ private fun fmtMonth(ts: Long): String {
 private fun balanceInput(cents: Long): String =
     (if (cents < 0) "-" else "") + amountText(if (cents < 0) -cents else cents)
 
-/** 金额输入框清洗：允许一个前导负号，其余交给 sanitizeAmount */
-private fun signedAmountInput(raw: String): String {
-    val neg = raw.trim().startsWith("-")
-    val body = sanitizeAmount(raw)
-    return if (neg) "-" + body else body
+/** 左侧 5/7 宽「我的」抽屉：头像、余额、统计、常用功能、自动抓取与设置入口。 */
+@Composable
+fun ProfileDrawer(
+    vm: AppViewModel,
+    onDismiss: () -> Unit,
+    onOpenCats: () -> Unit,
+    onOpenTheme: () -> Unit
+) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val txs by vm.txs.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val expenseTxs = remember(txs) { txs.filter { it.type == 0 } }
+    val totalExpense = remember(expenseTxs) { expenseTxs.sumOf { it.amount } }
+    val count = expenseTxs.size
+    val days = remember(expenseTxs) { expenseTxs.map { dayStart(it.at) }.distinct().sorted() }
+    val dayCount = days.size
+    val streak = remember(days) { streakOf(days) }
+    val avg = if (dayCount > 0) totalExpense / dayCount else 0L
+    val walletSet = settings.walletBaseAt > 0L
+    val spentAfterSet = remember(expenseTxs, settings.walletBaseAt) {
+        if (!walletSet) 0L else expenseTxs.filter { it.at > settings.walletBaseAt }.sumOf { it.amount }
+    }
+    val walletBalance = if (walletSet) settings.walletBase - spentAfterSet else 0L
+    var drawerBalEdit by remember { mutableStateOf(false) }
+    var drawerBalInput by remember { mutableStateOf("") }
+    val avatarFile = remember(settings.avatarPath) {
+        settings.avatarPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
+    }
+    val avatarBitmap = remember(avatarFile?.path, avatarFile?.lastModified()) {
+        avatarFile?.let { decodeAvatar(it, 256) }
+    }
+    androidx.activity.compose.BackHandler(enabled = true) { onDismiss() }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val slide by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (entered) 0f else -1f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+        label = "profileDrawerSlide"
+    )
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.32f * (1f + slide).coerceIn(0f, 1f)))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
+        )
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(5f / 7f)
+                .align(Alignment.CenterStart)
+                .graphicsLayer { translationX = slide * size.width }
+                .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 28.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    UserAvatar(
+                        emoji = settings.avatar.ifBlank { "猫" },
+                        path = settings.avatarPath,
+                        size = 48.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            settings.nick.ifBlank { "账本主人" },
+                            fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (streak > 0) "连续 " + streak + " 天" else "今天未记账",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("余额", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "修改余额",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            drawerBalInput = if (walletSet) balanceInput(walletBalance) else ""
+                            drawerBalEdit = true
+                        }
+                        .padding(horizontal = 2.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        if (walletSet) money(walletBalance) else "未设置",
+                        fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                        color = if (!walletSet) MaterialTheme.colorScheme.primary
+                        else if (walletBalance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "总记录支出 " + money(totalExpense),
+                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DrawerStat("笔数", count.toString(), Modifier.weight(1f))
+                    DrawerStat("天数", dayCount.toString(), Modifier.weight(1f))
+                    DrawerStat("日均", money(avg), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("常用", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                DrawerAction("分类管理", onClick = onOpenCats)
+                DrawerAction("外观主题", showArt = true, onClick = onOpenTheme)
+                DrawerAction(
+                    if (settings.orientation == "auto") "屏幕方向：跟随" else "屏幕方向：竖屏",
+                    onClick = { vm.setOrientation(if (settings.orientation == "auto") "portrait" else "auto") }
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("自动抓取", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("读取支付通知", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            if (settings.captureOn) "已开启" else "已关闭",
+                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.captureOn,
+                        onCheckedChange = {
+                            vm.setCaptureOn(it)
+                            if (it) CaptureService.ensureRunning(ctx) else CaptureService.stopNow(ctx)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("小账本 v" + BuildConfig.VERSION_NAME, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (drawerBalEdit) {
+        AlertDialog(
+            onDismissRequest = { drawerBalEdit = false },
+            title = { Text(if (walletSet) "修改余额" else "设置余额") },
+            text = {
+                Column {
+                    Text(
+                        "填你现在钱包 / 余额宝里实际有多少。之后每记一笔支出会自动从这里扣。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = drawerBalInput,
+                        onValueChange = { drawerBalInput = it },
+                        isError = drawerBalInput.isNotBlank() && parseCents(drawerBalInput, signed = true) == null,
+                        supportingText = { Text("可为负数，整数最多 7 位，小数最多 2 位") },
+                        label = { Text("实际余额（元）") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (walletSet) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "设定于 " + fmtDateCN(settings.walletBaseAt) + "，之后已花 " + money(spentAfterSet),
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = parseCents(drawerBalInput, signed = true) != null, onClick = {
+                    val target = parseCents(drawerBalInput, signed = true) ?: return@TextButton
+                    vm.setWalletBalance(target, System.currentTimeMillis())
+                    drawerBalEdit = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                Row {
+                    if (walletSet) {
+                        TextButton(onClick = { vm.clearWalletBalance(); drawerBalEdit = false }) { Text("清除") }
+                    }
+                    TextButton(onClick = { drawerBalEdit = false }) { Text("取消") }
+                }
+            }
+        )
+    }
 }
 
-/** 带符号输入 → 分 */
-private fun centsFromSigned(raw: String): Long {
-    val neg = raw.trim().startsWith("-")
-    val v = centsFromInput(sanitizeAmount(raw))
-    return if (neg) -v else v
+@Composable
+private fun DrawerStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 8.dp, vertical = 9.dp)
+    ) {
+        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DrawerAction(label: String, showArt: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        if (showArt) LedgerArt(LocalSkin.current.style, Modifier.width(66.dp).height(34.dp))
+        Text("›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

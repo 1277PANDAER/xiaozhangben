@@ -145,7 +145,7 @@ fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("主题", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text("长按页面任意处唤出主题面板（主题 / 主题色）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("点首页右上角的主题或插画，也可长按页面空白处", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))

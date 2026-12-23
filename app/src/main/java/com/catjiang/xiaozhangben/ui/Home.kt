@@ -7,8 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -20,16 +18,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,16 +34,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,15 +46,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,18 +62,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,14 +76,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,8 +91,6 @@ import com.catjiang.xiaozhangben.data.Category
 import com.catjiang.xiaozhangben.data.Tx
 import com.catjiang.xiaozhangben.data.emo
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.roundToInt
 
 val palette = listOf(
@@ -131,7 +102,8 @@ private val snapEase = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
+    active: Boolean, period: ExpensePeriod, changePeriod: (PeriodUnit, Int) -> Unit, dayVisit: Int,
     cats: List<Category>,
     txs: List<Tx>,
     catFilter: String,
@@ -139,158 +111,86 @@ fun HomeScreen(
     onFilterChange: (String) -> Unit,
     onEdit: (Tx) -> Unit,
     onDelete: (Tx) -> Unit,
-    onOpenPending: () -> Unit
+    onOpenPending: () -> Unit,
+    pulseKey: Int = 0,
+    pulseId: Long = -1L,
+    avatarText: String = "猫",
+    avatarPath: String = "",
+    onOpenTheme: () -> Unit,
+    onOpenProfile: () -> Unit = {}
 ) {
-    var rangeKey by rememberSaveable { mutableStateOf("month") }
-    var customStart by rememberSaveable { mutableStateOf(0L) }
-    var customEnd by rememberSaveable { mutableStateOf(0L) }
-    var customOpen by remember { mutableStateOf(false) }
     var actionTx by remember { mutableStateOf<Tx?>(null) }
     var actionDelete by remember { mutableStateOf(false) }
-    var searchOn by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var searchOn by rememberSaveable(dayVisit) { mutableStateOf(false) }
+    var query by rememberSaveable(dayVisit) { mutableStateOf("") }
     // 0 = 时间倒序（按天分组）　1 = 金额从高到低　2 = 金额从低到高
     var sortMode by rememberSaveable { mutableStateOf(0) }
     val skin = LocalSkin.current
-    val rangeOrder = listOf("week", "month", "year", "custom")
-
-    // 四个时间段各自是一个完整板块，横向轮播：手指拖动时整块跟着走
-    val pagerState = rememberPagerState(initialPage = rangeOrder.indexOf(rangeKey).coerceAtLeast(0)) { rangeOrder.size }
-    LaunchedEffect(pagerState.currentPage) {
-        val rk = rangeOrder[pagerState.currentPage]
-        if (rk != rangeKey) {
-            rangeKey = rk
-            if (rk == "custom") customOpen = true
-        }
+    var periodOnly by rememberSaveable(dayVisit) { mutableStateOf(false) }
+    fun closeSearch() { searchOn = false; query = ""; periodOnly = false }
+    androidx.activity.compose.BackHandler(active && (searchOn || catFilter.isNotEmpty())) {
+        if (searchOn) closeSearch() else onFilterChange("")
     }
-
-    // 跨零点/跨月：回到前台时刷新一次“现在”，避免时间区间停留在昨天
-    var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) nowTick = System.currentTimeMillis()
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val q = query.trim()
-    // 搜索：跨全部账单（不受时间段/分类筛选限制），匹配备注或分类名；只搜支出
-    val searchHits = remember(txs, q, cats) {
-        if (q.isEmpty()) emptyList()
-        else txs.filter { it.type == 0 && txMatchesQuery(it, q, catMap[it.catId]?.name) }.sortedByDescending { it.at }
+    val searchHits = remember(txs, q, catMap, periodOnly, period.window) {
+        searchExpenses(txs, q, catMap, if (periodOnly) period.window else null)
     }
-    val dayTotals = remember(txs) { txs.filter { it.type == 0 }.groupBy { dayStart(it.at) }.mapValues { g -> g.value.sumOf { t -> t.amount } } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // —— 固定标题区（不参与滑动） ——
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp)) {
+                if (!searchOn) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)) {
+                        UserAvatar(emoji = avatarText, path = avatarPath, size = 42.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Text(
-                        "小账本", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onBackground
+                        "我的", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.clickable(onClick = onOpenProfile).padding(vertical = 8.dp)
                     )
-                }
-                if (searchOn) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.weight(1f))
+                    ThemeShortcut(onOpenTheme, active, pulseKey)
+                    IconButton(onClick = { searchOn = true }) {
+                        Icon(Icons.Filled.Search, contentDescription = "搜索账单", tint = MaterialTheme.colorScheme.onBackground)
+                    }
+                } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             SearchBar(
                                 query = query,
                                 onQueryChange = { query = it },
-                                onClose = { searchOn = false; query = "" },
                                 autoFocus = true
                             )
                         }
-                        TextButton(onClick = { searchOn = false; query = "" }) {
+                        TextButton(onClick = ::closeSearch) {
                             Text("取消", fontFamily = skin.titleFamily, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
             }
 
-            // —— 板块区：搜索时单页，否则四个时间段横向轮播 ——
-            if (searchOn) {
+            // 只有图表卡处理翻期，列表横滑留给单条账单操作。
+            androidx.compose.runtime.key(searchOn, dayVisit) {
                 HomePage(
-                    nowTick = nowTick,
-                    rangeKey = null,
+                    period = period, onPeriodChange = changePeriod, searchOn = searchOn,
                     txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
-                    sortMode = sortMode,
-                    customStart = customStart, customEnd = customEnd, customOpen = false,
-                    onCustomOpen = {}, onCustomApply = { _, _ -> },
-                    searchHits = searchHits, searchQuery = q,
-                    onOpenSearch = { searchOn = true },
-                    onSortChange = { sortMode = it },
+                    sortMode = sortMode, searchHits = searchHits, searchQuery = q,
+                    periodOnly = periodOnly, onScope = { periodOnly = it }, onSortChange = { sortMode = it },
                     onFilterChange = onFilterChange, onEdit = onEdit,
                     onDelete = { actionTx = it; actionDelete = true },
                     onRowClick = { actionTx = it; actionDelete = false },
-                    dayTotals = dayTotals,
-                    bottomPadding = 120.dp
+                    bottomPadding = if (pendingCount > 0) 96.dp else 24.dp,
+                    pulseKey = pulseKey, pulseId = pulseId
                 )
-            } else {
-                // 自己接管横向拖拽：跟手滚动 + 松手时「拖过 20% 就落到目标卡片」，
-                // 不会出现停在两页中间的情况（行内左滑仍由 SwipeRow 先消费，不会误翻页）
-                var dragAcc by remember { mutableStateOf(0f) }
-                var boxW by remember { mutableStateOf(0) }
-                val dragState = rememberDraggableState { delta ->
-                    dragAcc += delta
-                    pagerState.dispatchRawDelta(-delta)
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .onSizeChanged { boxW = it.width }
-                        .draggable(
-                            state = dragState,
-                            orientation = Orientation.Horizontal,
-                            onDragStopped = {
-                                val w = boxW.toFloat().coerceAtLeast(1f)
-                                val pos = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                                val frac = dragAcc / w
-                                val target = when {
-                                    frac <= -0.18f -> kotlin.math.floor(pos).toInt() + 1
-                                    frac >= 0.18f -> kotlin.math.ceil(pos).toInt() - 1
-                                    else -> kotlin.math.round(pos).toInt()
-                                }.coerceIn(0, rangeOrder.lastIndex)
-                                pagerState.animateScrollToPage(target)
-                                dragAcc = 0f
-                            }
-                        )
-                ) {
-                HorizontalPager(
-                    state = pagerState,
-                    userScrollEnabled = false,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    HomePage(
-                        nowTick = nowTick,
-                        rangeKey = rangeOrder[page],
-                        txs = txs, cats = cats, catMap = catMap, catFilter = catFilter,
-                        sortMode = sortMode,
-                        customStart = customStart, customEnd = customEnd, customOpen = customOpen,
-                        onCustomOpen = { customOpen = true },
-                        onCustomApply = { st, en -> customStart = st; customEnd = en; customOpen = false },
-                        searchHits = emptyList(), searchQuery = "",
-                        onOpenSearch = { searchOn = true },
-                        onSortChange = { sortMode = it },
-                        onFilterChange = onFilterChange, onEdit = onEdit,
-                        onDelete = { actionTx = it; actionDelete = true },
-                        onRowClick = { actionTx = it; actionDelete = false },
-                        dayTotals = dayTotals,
-                        bottomPadding = if (pendingCount > 0) 96.dp else 24.dp
-                    )
-                }
-                }
             }
         }
 
         androidx.compose.animation.AnimatedVisibility(
-            visible = pendingCount > 0,
+            visible = pendingCount > 0 && !searchOn,
             enter = androidx.compose.animation.slideInHorizontally(initialOffsetX = { it }) +
                 androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.slideOutHorizontally(targetOffsetX = { it }) +
@@ -314,6 +214,276 @@ fun HomeScreen(
             onAskDelete = { actionDelete = true },
             onBack = { actionDelete = false }
         )
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun StatisticsScreen(
+    cats: List<Category>, txs: List<Tx>, nowTick: Long,
+    onViewDay: (Long) -> Unit, onAddDay: (Long) -> Unit,
+    onOpenTheme: () -> Unit, active: Boolean, artPulse: Int
+) {
+    val skin = LocalSkin.current
+    val catMap = remember(cats) { cats.associateBy { it.id } }
+    var selectedCat by rememberSaveable { mutableStateOf("") }
+    val (period, changePeriod) = rememberExpensePeriod(nowTick) { selectedCat = "" }
+    var heatPage by rememberSaveable { mutableStateOf(36) }
+    var heatDay by rememberSaveable { mutableStateOf(0L) }
+    var trendMode by rememberSaveable { mutableStateOf("month") } // "month": 每月趋势; "day": 每日趋势
+    var trendPoint by rememberSaveable { mutableStateOf(-1) }
+    var trendMonth by rememberSaveable { mutableStateOf(0) }
+    var trendYearPick by rememberSaveable { mutableStateOf(0) }
+    val nowCal = remember(nowTick) { java.util.Calendar.getInstance().apply { timeInMillis = nowTick } }
+    val trendYearNow = nowCal.get(java.util.Calendar.YEAR)
+    val trendYear = trendYearPick.takeIf { it in 1..trendYearNow } ?: trendYearNow
+    val trendMonthNow = nowCal.get(java.util.Calendar.MONTH) + 1
+    val lastMonth = if (trendYear == trendYearNow) trendMonthNow else 12
+    val trendScopeMonth = (trendMonth.takeIf { it > 0 } ?: trendMonthNow).coerceAtMost(lastMonth)
+    val todayStart = remember(nowTick) { dayStart(nowTick) }
+    val allDayTotals = remember(txs, todayStart) {
+        txs.asSequence().filter { it.type == 0 && it.deletedAt == null }.groupingBy { dayStart(it.at) }
+            .fold(0L) { sum, t -> sum + t.amount }
+    }
+    val heatMonthStart = remember(todayStart, heatPage) {
+        val base = java.util.Calendar.getInstance().apply { timeInMillis = todayStart; set(java.util.Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = base }
+        c.add(java.util.Calendar.MONTH, heatPage - 36)
+        dayStart(c.timeInMillis)
+    }
+    val summary = remember(txs, period.window) { summarizeExpenses(txs, period.window) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp, 10.dp, 18.dp, 110.dp)
+    ) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("统计", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = skin.titleFamily,
+                    color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                ThemeShortcut(onOpenTheme, active, artPulse)
+            }
+            Spacer(Modifier.height(14.dp))
+            ExpenseCard(period, changePeriod, summary, cats, catMap, selectedCat, { selectedCat = it }, ring = true)
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item {
+            val monthCal = java.util.Calendar.getInstance().apply { timeInMillis = heatMonthStart }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("支出热力图", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                Text(monthCal.get(java.util.Calendar.YEAR).toString() + "年" + (monthCal.get(java.util.Calendar.MONTH) + 1) + "月", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            SkinCard {
+                Column(Modifier.padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("左右滑动切换月份", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Text("点日期查账或补记", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    BillsMonthHeat(
+                        todayStart = todayStart,
+                        dayTotals = allDayTotals,
+                        selDay = heatDay,
+                        page = heatPage,
+                        onPageChange = { if (heatPage != it) { heatPage = it; heatDay = 0L } },
+                        onDayClick = { ts -> heatDay = if (heatDay == ts) 0L else ts }
+                    )
+                    if (heatDay > 0L) {
+                        val spent = allDayTotals[heatDay] ?: 0L
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${fmtMD(heatDay)} · ${moneyAligned(spent)}", fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            if (spent > 0) TextButton(onClick = { onViewDay(heatDay) }) { Text("查明细") }
+                            TextButton(onClick = { onAddDay(heatDay) }) { Text("补记") }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        // 趋势图（筛选日期独立，和上方统计时间段互不影响）
+        item {
+            Spacer(Modifier.height(12.dp))
+            SkinCard {
+                Column(Modifier.padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("支出趋势", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "点柱子查看金额",
+                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            listOf("month" to "每月", "day" to "每日").forEach { (k, label) ->
+                                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(if (trendMode == k) MaterialTheme.colorScheme.surface else Color.Transparent).clickable { trendMode = k; trendPoint = -1 }.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                                    Text(label, fontSize = 11.sp, fontWeight = if (trendMode == k) FontWeight.Bold else FontWeight.Normal, color = if (trendMode == k) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val years = remember(allDayTotals, trendYearNow) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        (allDayTotals.keys.map { java.time.Instant.ofEpochMilli(it).atZone(zone).year }
+                            .filter { it <= trendYearNow } + (trendYearNow - 2..trendYearNow)).distinct().sortedDescending()
+                    }
+                    val trendBars = remember(allDayTotals, trendMode, trendYear, trendScopeMonth, todayStart) {
+                        expenseTrend(allDayTotals, nowTick, trendYear, if (trendMode == "month") null else trendScopeMonth)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TrendChoice(trendYear, years, "年") {
+                            trendYearPick = it
+                            if (it == trendYearNow) trendMonth = trendMonth.coerceAtMost(trendMonthNow)
+                            trendPoint = -1
+                        }
+                        if (trendMode == "day") {
+                            TrendChoice(trendScopeMonth, (1..lastMonth).toList(), "月") { trendMonth = it; trendPoint = -1 }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (trendBars.any { it.second > 0L }) {
+                        TrendBars(
+                            bars = trendBars,
+                            selected = trendPoint,
+                            onSelect = { i -> trendPoint = if (trendPoint == i) -1 else i }
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                            Text("所选时间暂无支出", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (trendPoint in trendBars.indices && trendBars.any { it.second > 0L }) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (trendMode == "month") trendYear.toString() + "年" + (trendPoint + 1) + "月" else trendScopeMonth.toString() + "月" + (trendPoint + 1) + "日", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                            Text("支出 " + money(trendBars[trendPoint].second), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+
+    }
+}
+
+@Composable
+private fun TrendChoice(selected: Int, choices: List<Int>, suffix: String, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        Text("$selected$suffix ▾", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.primary,
+            modifier = Modifier.clip(CircleShape).background(colors.surfaceVariant)
+                .clickable { open = true }.padding(horizontal = 14.dp, vertical = 9.dp))
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { value ->
+                DropdownMenuItem(text = { Text("$value$suffix") }, onClick = { open = false; onPick(value) },
+                    trailingIcon = { if (selected == value) Icon(Icons.Filled.Check, "已选") })
+            }
+        }
+    }
+}
+
+/** 趋势柱状图：圆角柱 + 底部日期标签，支持点选查看金额。 */
+@Composable
+private fun TrendBars(
+    bars: List<Pair<String, Long>>,
+    selected: Int,
+    onSelect: (Int) -> Unit
+) {
+    val maxVal = (bars.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
+    val primary = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Row(
+        Modifier.fillMaxWidth().height(150.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        bars.forEachIndexed { i, (label, v) ->
+            val ratio = if (v <= 0L) 0f else (v.toFloat() / maxVal.toFloat()).coerceIn(0.08f, 1f)
+            val isSel = i == selected
+            val showLabel = bars.size <= 12 || i % 3 == 0 || i == selected
+            Column(
+                Modifier.weight(1f).fillMaxHeight().selectable(isSel) { onSelect(i) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Box(
+                    Modifier.width(if (bars.size > 20) 6.dp else 11.dp)
+                        .fillMaxHeight((0.72f * ratio.coerceAtLeast(0.035f)).coerceAtLeast(0.035f))
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (v <= 0L) track.copy(alpha = 0.75f) else if (isSel) primary else primary.copy(alpha = 0.42f))
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (showLabel) label else "",
+                    fontSize = if (bars.size > 20) 7.sp else 9.sp,
+                    color = if (isSel) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** 统计页月份热力图：横向翻月，点日期查看当天。 */
+@Composable
+private fun BillsMonthHeat(
+    todayStart: Long,
+    dayTotals: Map<Long, Long>,
+    selDay: Long,
+    page: Int,
+    onPageChange: (Int) -> Unit,
+    onDayClick: (Long) -> Unit
+) {
+    val baseCal = java.util.Calendar.getInstance().apply { timeInMillis = todayStart; set(java.util.Calendar.DAY_OF_MONTH, 1) }
+    val baseMonth = baseCal.timeInMillis
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = page.coerceIn(0, 36), pageCount = { 37 })
+    LaunchedEffect(pagerState.currentPage) { onPageChange(pagerState.currentPage) }
+    androidx.compose.foundation.pager.HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = baseMonth; add(java.util.Calendar.MONTH, page - 36) }
+        val year = c.get(java.util.Calendar.YEAR); val month = c.get(java.util.Calendar.MONTH)
+        val daysInMonth = java.util.Calendar.getInstance().apply { set(year, month, 1) }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        val firstOffset = (java.util.Calendar.getInstance().apply { set(year, month, 1) }.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        val dates = remember(year, month) {
+            val zone = java.time.ZoneId.systemDefault()
+            (1..daysInMonth).map { java.time.LocalDate.of(year, month + 1, it).atStartOfDay(zone).toInstant().toEpochMilli() }
+        }
+        val maxVal = dates.maxOf { dayTotals[it] ?: 0L }.coerceAtLeast(1L)
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()) { "一二三四五六日".forEach { w -> Text(w.toString(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) } }
+            Spacer(Modifier.height(4.dp))
+            val rows = (daysInMonth + firstOffset + 6) / 7
+            repeat(rows) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(7) { col ->
+                        val idx = row * 7 + col; val day = idx - firstOffset + 1
+                        Box(Modifier.weight(1f).height(40.dp)) {
+                            if (day in 1..daysInMonth) {
+                                val ts = dates[day - 1]
+                                val v = dayTotals[ts] ?: 0L
+                                val future = ts > todayStart
+                                val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                                val base = MaterialTheme.colorScheme.primary
+                                val bg = if (future) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f) else if (v <= 0L) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else base.copy(alpha = (0.16f + ratio * 0.78f).coerceIn(0.16f, 0.92f))
+                                val isSel = selDay > 0L && ts == selDay
+                                val fg = if (!future && (isSel || (v > 0L && ratio > 0.5f))) Color.White else if (future) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f) else MaterialTheme.colorScheme.onSurface
+                                val bgSel = if (isSel) MaterialTheme.colorScheme.primary else bg
+                                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(bgSel).then(if (isSel) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(8.dp)) else Modifier).then(if (future) Modifier else Modifier.clickable { onDayClick(ts) }).padding(2.dp), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(day.toString(), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg)
+                                        if (v > 0L) Text("¥" + amountText(v), fontSize = 7.sp, lineHeight = 8.sp, color = fg.copy(alpha = 0.92f), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -490,272 +660,87 @@ private fun ActionChoice(
     }
 }
 
-/**
- * 一个时间段的完整板块：统计卡 + 账单明细。
- * 每个板块自带滚动位置与数字动画；被 pager 包起来时整块一起滑动。
- * rangeKey == null 表示搜索结果模式。
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 账单与全局搜索共用列表，只有账单模式展示分类条。 */
 @Composable
 private fun HomePage(
-    nowTick: Long,
-    rangeKey: String?,
+    period: ExpensePeriod,
+    onPeriodChange: (PeriodUnit, Int) -> Unit,
+    searchOn: Boolean,
     txs: List<Tx>,
     cats: List<Category>,
     catMap: Map<String, Category>,
     catFilter: String,
     sortMode: Int,
-    customStart: Long,
-    customEnd: Long,
-    customOpen: Boolean,
-    onCustomOpen: () -> Unit,
-    onCustomApply: (Long, Long) -> Unit,
     searchHits: List<Tx>,
     searchQuery: String,
-    onOpenSearch: () -> Unit,
+    periodOnly: Boolean, onScope: (Boolean) -> Unit,
     onSortChange: (Int) -> Unit,
     onFilterChange: (String) -> Unit,
     onEdit: (Tx) -> Unit,
     onDelete: (Tx) -> Unit,
     onRowClick: (Tx) -> Unit,
-    dayTotals: Map<Long, Long>,
-    bottomPadding: androidx.compose.ui.unit.Dp
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    pulseKey: Int = 0,
+    pulseId: Long = -1L
 ) {
-    val skin = LocalSkin.current
-    val searchOn = rangeKey == null
-    val now = nowTick
-    // 摘要卡布局：false = 饼图在上、明细在下；true = 饼图在左、明细在右
-    var sideLayout by rememberSaveable { mutableStateOf(false) }
-    var legendExpanded by rememberSaveable { mutableStateOf(false) }
-    val start: Long
-    val end: Long
-    when (rangeKey) {
-        "week" -> { start = weekStart(); end = dayEnd(now) }
-        "month" -> { start = monthStart(); end = dayEnd(now) }
-        "year" -> { start = yearStart(); end = dayEnd(now) }
-        else -> {
-            start = if (customStart > 0) dayStart(customStart) else monthStart()
-            end = dayEnd(if (customEnd > 0) customEnd else now)
+    val summary = remember(txs, period.window) { summarizeExpenses(txs, period.window) }
+    val listTxs = remember(summary, catFilter, searchOn, searchHits) {
+        when {
+            searchOn -> searchHits
+            catFilter.isBlank() -> summary.expenses
+            else -> summary.expenses.filter { it.catId == catFilter }
         }
     }
-    // 用 remember 固定列表身份：避免每帧重组都生成新 List，导致下游动画/remember 反复重启
-    val inRange = remember(txs, rangeKey, customStart, customEnd, nowTick) {
-        if (searchOn) emptyList() else txs.filter { it.at in start..end }
+    val displayTxs = remember(listTxs, sortMode) { sortedExpenses(listTxs, sortMode) }
+    val groups = remember(displayTxs, sortMode) {
+        if (sortMode == 0) displayTxs.groupBy { dayStart(it.at) } else emptyMap()
     }
-    // 只记支出：账单列表、图表、合计全部基于支出
-    val expenseInRange = remember(inRange) { inRange.filter { it.type == 0 } }
-    val expenseTotal = remember(expenseInRange) { expenseInRange.sumOf { it.amount } }
-    val shown = remember(inRange, catFilter) {
-        val base = inRange.filter { it.type == 0 }
-        if (catFilter.isNotEmpty()) base.filter { it.catId == catFilter } else base
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(searchQuery, periodOnly, sortMode) {
+        if (searchOn) listState.scrollToItem(0)
     }
-    // 环形图与图例始终展示整段时间范围的全部分类：保留全局比例，
-    // 筛选分类只做两件事——高亮该扇区、把下方账单列表过滤掉
-    val legend = remember(expenseInRange) {
-        expenseInRange.groupBy { it.catId }
-            .map { (id, list) -> LegendRow(id, list.sumOf { it.amount }) }
-            .sortedByDescending { it.amount }
-    }
-    val legendTotal = remember(legend) { legend.sumOf { it.amount } }
-    val total = if (searchOn) searchHits.sumOf { it.amount } else legendTotal
-
-    // 进入板块时总支出从 0 滚到目标值
-    val totalAnim = remember { Animatable(0f) }
-    LaunchedEffect(searchOn, rangeKey, catFilter, total) {
-        totalAnim.snapTo(0f)
-        totalAnim.animateTo(total.toFloat(), tween(700, easing = FastOutSlowInEasing))
-    }
-    val listTxs = if (searchOn) searchHits else shown
-    val displayTxs = when (sortMode) {
-        1 -> listTxs.sortedWith(compareByDescending<Tx> { it.amount }.thenByDescending { it.at })
-        2 -> listTxs.sortedWith(compareBy<Tx> { it.amount }.thenByDescending { it.at })
-        else -> listTxs
-    }
-    val groups = remember(listTxs) {
-        val map = LinkedHashMap<Long, MutableList<Tx>>()
-        listTxs.sortedByDescending { it.at }.forEach { t ->
-            map.getOrPut(dayStart(t.at)) { mutableListOf() }.add(t)
-        }
-        map.entries.map { it.key to it.value }
-    }
-    val rangeLabel = when (rangeKey) {
-        "week" -> "本周"
-        "year" -> "本年"
-        "custom" -> "自定义"
-        else -> "本月"
-    }
-    val shortRange = fmtDateCN(start) + " — " + fmtDateCN(end)
-    val searchSummary = if (searchQuery.isEmpty()) "输入关键字开始搜索（备注或分类）"
-        else "找到 " + searchHits.size + " 笔 · 合计 " + money(searchHits.sumOf { it.amount })
+    val searchSummary = remember(searchHits) { "${searchHits.size} 笔 · 合计 ${moneyAligned(searchHits.sumOf { it.amount })}" }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 2.dp, 16.dp, bottomPadding)
     ) {
-        item {
-            if (!searchOn) {
-                SkinCard {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    rangeLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                    fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(shortRange, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (rangeKey == "custom" && !customOpen) {
-                                TextButton(onClick = onCustomOpen) {
-                                    Text("重新筛选", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (sideLayout) "上下排列" else "左右排列", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(4.dp))
-                                LayoutToggleButton(side = sideLayout) { sideLayout = !sideLayout }
-                            }
-                        }
-                        // 总数只在图表里出现一次（环形图中心「总支出」/ 左右布局左侧「总支出」），
-                        // 不再在这里重复一行「支出 ¥xxx」
-                        Spacer(Modifier.height(10.dp))
-                        if (rangeKey == "custom" && customOpen) {
-                            ExpenseCalendarBody(
-                                totals = dayTotals,
-                                initialStart = customStart,
-                                initialEnd = customEnd,
-                                onApply = onCustomApply
-                            )
-                        } else if (sideLayout) {
-                            // 左右布局：左侧总支出 + 竖向 100% 堆叠柱（高度与右侧分类列表对齐），右侧分类
-                            Row(
-                                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(
-                                    Modifier.width(104.dp).fillMaxHeight(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        "总支出", fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        money(totalAnim.value.toLong()),
-                                        fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    if (legend.isEmpty()) {
-                                        Spacer(Modifier.weight(1f))
-                                    } else {
-                                        VerticalShareBar(
-                                            slices = legend.map { row ->
-                                                palFor(cats, row.catId) to (if (legendTotal > 0) row.amount.toFloat() / legendTotal.toFloat() else 0f)
-                                            },
-                                            selectedIndex = legend.indexOfFirst { it.catId == catFilter },
-                                            modifier = Modifier.weight(1f).width(56.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    if (legend.isEmpty()) {
-                                        Text(
-                                            "这个时间段还没有支出记录", fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    legend.forEach { row ->
-                                        LegendItemCompact(
-                                            cat = catMap[row.catId],
-                                            amount = row.amount,
-                                            total = legendTotal,
-                                            selected = catFilter == row.catId,
-                                            color = palFor(cats, row.catId),
-                                            onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            DonutChart(
-                                slices = legend.map { palFor(cats, it.catId) to (if (legendTotal > 0) it.amount.toFloat() / legendTotal.toFloat() else 0f) },
-                                selectedIndex = legend.indexOfFirst { it.catId == catFilter },
-                                centerLabel = "总支出",
-                                centerValue = money(totalAnim.value.toLong()),
-                                chartSize = 132.dp,
-                                onSliceClick = { index ->
-                                    legend.getOrNull(index)?.let { row ->
-                                        onFilterChange(if (catFilter == row.catId) "" else row.catId)
-                                    }
-                                }
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            if (legend.isEmpty()) {
-                                Text(
-                                    "这个时间段还没有支出记录", fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-                                )
-                            }
-                            val legendLimit = if (legendExpanded) legend.size else minOf(4, legend.size)
-                            legend.take(legendLimit).forEachIndexed { idx, row ->
-                                LegendItem(
-                                    cat = catMap[row.catId],
-                                    amount = row.amount,
-                                    total = legendTotal,
-                                    selected = catFilter == row.catId,
-                                    color = palFor(cats, row.catId),
-                                    delayMs = idx * 45,
-                                    onClick = { onFilterChange(if (catFilter == row.catId) "" else row.catId) }
-                                )
-                            }
-                            if (legend.size > 4) {
-                                TextButton(
-                                    onClick = { legendExpanded = !legendExpanded },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Text(if (legendExpanded) "收起分类" else "查看全部 " + legend.size + " 类", fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                SkinCard {
-                    Column(Modifier.padding(16.dp)) {
-                        // 标题不重复：下面「账单明细」那一行已经写了「搜索结果」并带排序入口
-                        Text(searchSummary, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+        if (searchOn) item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "全部账单", true to period.label).forEach { (limited, label) ->
+                    val selected = periodOnly == limited
+                    val colors = MaterialTheme.colorScheme
+                    Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        color = if (selected) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surface)
+                            .selectable(selected) { onScope(limited) }.padding(horizontal = 14.dp, vertical = 10.dp))
                 }
             }
-            Spacer(Modifier.height(16.dp))
+        }
+        if (!searchOn) {
+            item {
+                ExpenseCard(period, onPeriodChange, summary, cats, catMap, catFilter, onFilterChange, ring = false)
+                Spacer(Modifier.height(12.dp))
+            }
         }
 
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (searchOn) "搜索结果" else "账单明细",
+                    if (!searchOn) "账单明细" else if (searchQuery.isBlank()) "搜索账单" else searchSummary,
+                    modifier = Modifier.weight(1f),
                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!searchOn) {
-                        IconButton(onClick = onOpenSearch, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.Filled.Search,
-                                contentDescription = "搜索",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    SortMenu(sortMode, onSortChange)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.Center
+                    ) { SortMenu(sortMode, onSortChange) }
                 }
-            }
-            if (!searchOn) {
-                Text("点分类可筛选 · 左滑编辑/删除", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!searchOn && catFilter.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -769,7 +754,7 @@ private fun HomePage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "仅看「" + (catMap[catFilter]?.name ?: "") + "」 ✕",
+                            "${catMap[catFilter]?.name ?: "未知"} · ${listTxs.size} 笔 · ${moneyAligned(listTxs.sumOf { it.amount })}  ×",
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -780,19 +765,23 @@ private fun HomePage(
         }
 
         if (displayTxs.isEmpty()) {
-            item {
-                Text(
-                    when {
-                        searchOn && searchQuery.isEmpty() -> "输入关键字开始搜索"
+            val emptyHint: String? = when {
+                        searchOn && searchQuery.isEmpty() -> "输入备注、分类，或输入准确金额（如 18.80）"
                         searchOn -> "没有找到包含「" + searchQuery + "」的账单"
                         catFilter.isNotEmpty() -> "这个分类在所选时间段没有账单"
-                        else -> "这个时间段还没有账单\n点下方 " + emo(0x2795) + " 记一笔"
-                    },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp)
-                )
+                        // 统计卡里已经写过「这个时间段还没有支出记录」，这里不再重复
+                        else -> null
+                    }
+            if (emptyHint != null) {
+                item {
+                    Text(
+                        emptyHint,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp)
+                    )
+                }
             }
         }
 
@@ -814,10 +803,19 @@ private fun HomePage(
                             list.forEachIndexed { i, t ->
                                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                 SwipeRow(
+                                    rowKey = t.id,
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
                                     onClick = { onRowClick(t) },
-                                    content = { TxRow(t, catMap[t.catId], MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    content = {
+                                        TxRow(
+                                            t, catMap[t.catId],
+                                            MaterialTheme.colorScheme.onSurface,
+                                            MaterialTheme.colorScheme.onSurfaceVariant,
+                                            flash = pulseKey > 0 && t.id == pulseId,
+                                            flashKey = pulseKey
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -833,6 +831,7 @@ private fun HomePage(
                             chunk.forEachIndexed { i, t ->
                                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                                 SwipeRow(
+                                    rowKey = t.id,
                                     onEdit = { onEdit(t) },
                                     onDelete = { onDelete(t) },
                                     onClick = { onRowClick(t) },
@@ -841,7 +840,9 @@ private fun HomePage(
                                             t, catMap[t.catId],
                                             MaterialTheme.colorScheme.onSurface,
                                             MaterialTheme.colorScheme.onSurfaceVariant,
-                                            showDate = true
+                                            showDate = true,
+                                            flash = pulseKey > 0 && t.id == pulseId,
+                                            flashKey = pulseKey
                                         )
                                     }
                                 )
@@ -855,172 +856,6 @@ private fun HomePage(
     }
 }
 
-
-/**
- * 竖向 100% 堆叠柱：每段高度 = 该分类占比，合计正好 100%。
- * 左右布局下替代饼图——分类多时饼图在窄栏里看不清，竖柱还能和右侧列表同高对齐。
- */
-@Composable
-private fun VerticalShareBar(
-    slices: List<Pair<Color, Float>>,
-    selectedIndex: Int = -1,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier.background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
-    ) {
-        slices.forEachIndexed { i, (color, share) ->
-            val animated by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = share.coerceAtLeast(0f),
-                animationSpec = tween(420, easing = FastOutSlowInEasing),
-                label = "vbarShare"
-            )
-            if (animated > 0.001f) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(animated.coerceAtLeast(0.0001f))
-                        .background(if (selectedIndex >= 0 && i != selectedIndex) color.copy(alpha = 0.25f) else color)
-                )
-            }
-        }
-    }
-}
-
-/** 摘要卡右上角的布局切换按钮：图标显示切换后的排布方式 */
-@Composable
-private fun LayoutToggleButton(side: Boolean, onClick: () -> Unit) {
-    val fg = MaterialTheme.colorScheme.primary
-    val sub = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-    Box(
-        Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (side) {
-            // 当前是左右布局 → 图标提示可切回上下
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(Modifier.size(15.dp, 7.dp).clip(RoundedCornerShape(2.dp)).background(fg))
-                Box(Modifier.size(15.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub))
-                Box(Modifier.size(15.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub))
-            }
-        } else {
-            // 当前是上下布局 → 图标提示可切成左右
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(Modifier.size(8.dp, 14.dp).clip(RoundedCornerShape(2.dp)).background(fg))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(3) { Box(Modifier.size(6.dp, 3.dp).clip(RoundedCornerShape(1.dp)).background(sub)) }
-                }
-            }
-        }
-    }
-}
-
-/** 左右布局里的紧凑分类行：名称在上，金额与占比在下 */
-@Composable
-private fun LegendItemCompact(
-    cat: Category?,
-    amount: Long,
-    total: Long,
-    selected: Boolean,
-    color: Color,
-    onClick: () -> Unit
-) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(amount) {
-        anim.snapTo(0f)
-        anim.animateTo(amount.toFloat(), tween(500, easing = FastOutSlowInEasing))
-    }
-    val shown = anim.value.toLong()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                (cat?.icon ?: "") + " " + (cat?.name ?: "未知"),
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(1.dp))
-        Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(money(shown), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                String.format(java.util.Locale.CHINA, "%.1f%%", if (total > 0) shown * 100.0 / total else 0.0),
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/** 分类行：金额和占比从 0 滚上来，按索引错开一点，切换时间段时有节奏感 */
-@Composable
-private fun LegendItem(
-    cat: Category?,
-    amount: Long,
-    total: Long,
-    selected: Boolean,
-    color: Color,
-    delayMs: Int,
-    onClick: () -> Unit
-) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(amount) {
-        anim.snapTo(0f)
-        if (delayMs > 0) kotlinx.coroutines.delay(delayMs.toLong())
-        anim.animateTo(amount.toFloat(), tween(620, easing = FastOutSlowInEasing))
-    }
-    val shown = anim.value.toLong()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            (cat?.icon ?: "") + " " + (cat?.name ?: "未知"),
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        Text(money(shown), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text(
-            String.format(java.util.Locale.CHINA, "%.1f%%", if (total > 0) shown * 100.0 / total else 0.0),
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End, modifier = Modifier.width(52.dp)
-        )
-    }
-}
-
-data class LegendRow(val catId: String, val amount: Long)
-
-/** 搜索匹配规则：备注或分类名「包含」关键字（忽略大小写）。抽成纯函数便于单元测试。 */
-fun txMatchesQuery(t: Tx, q: String, catName: String?): Boolean {
-    if (q.isBlank()) return false
-    return t.note.contains(q, ignoreCase = true) ||
-        (catName?.contains(q, ignoreCase = true) == true)
-}
 
 @Composable
 fun palFor(cats: List<Category>, catId: String): Color {
@@ -1066,42 +901,9 @@ fun PendingFab(count: Int, onClick: () -> Unit) {
 }
 
 @Composable
-fun PendingPill(count: Int, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (count > 0) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "待确认",
-                fontSize = 12.sp,
-                fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (count > 0) {
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(if (count > 9) "9+" else count.toString(), fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    onClose: () -> Unit,
     autoFocus: Boolean = true
 ) {
     val focus = remember { FocusRequester() }
@@ -1116,7 +918,7 @@ private fun SearchBar(
         onValueChange = onQueryChange,
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         singleLine = true,
-        placeholder = { Text("搜索备注，如 鸡蛋", fontSize = 14.sp) },
+        placeholder = { Text("备注、分类或金额", fontSize = 14.sp) },
         leadingIcon = {
             Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         },
@@ -1135,7 +937,7 @@ private fun SearchBar(
 private fun SortMenu(mode: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(44.dp)) {
             Icon(
                 Icons.Filled.Menu,
                 contentDescription = "排序方式",
@@ -1162,122 +964,8 @@ private fun SortMenu(mode: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-fun ChipButton(text: String, selected: Boolean, onClick: () -> Unit) {
-    val skin = LocalSkin.current
-    val border = skin.cardBorder
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .then(
-                if (border != null) Modifier.border(
-                    border.width,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    RoundedCornerShape(999.dp)
-                ) else Modifier
-            )
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text,
-            fontSize = 13.sp,
-            fontFamily = skin.titleFamily,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-fun DonutChart(
-    slices: List<Pair<Color, Float>>,
-    centerLabel: String,
-    centerValue: String,
-    onSliceClick: (Int) -> Unit,
-    selectedIndex: Int = -1,
-    modifier: Modifier = Modifier.fillMaxWidth(),
-    chartSize: androidx.compose.ui.unit.Dp = 190.dp
-) {
-    val track = MaterialTheme.colorScheme.outline
-    // 进场只扫入一次；之后数据变化只让各扇区平滑伸缩，不再从 0 重扫（否则看着像转了好几圈）
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        appear.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
-    }
-    val shown = slices.map { (color, share) ->
-        color to androidx.compose.animation.core.animateFloatAsState(
-            targetValue = share,
-            animationSpec = tween(420, easing = FastOutSlowInEasing),
-            label = "sliceShare"
-        ).value
-    }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(
-            modifier = Modifier
-                .size(chartSize)
-                .pointerInput(slices) {
-                    detectTapGestures { off ->
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val dx = off.x - cx
-                        val dy = off.y - cy
-                        val r = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                        val stroke = size.width * 0.145f
-                        val radius = size.width / 2f - stroke / 2f
-                        if (r < radius - stroke / 2 - 6f || r > radius + stroke / 2 + 6f) return@detectTapGestures
-                        var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
-                        if (deg < 0f) deg += 360f
-                        var acc = 0f
-                        slices.forEachIndexed { i, s ->
-                            val sweep = s.second * 360f
-                            if (deg >= acc && deg < acc + sweep) {
-                                onSliceClick(i)
-                                return@detectTapGestures
-                            }
-                            acc += sweep
-                        }
-                    }
-                }
-        ) {
-            val stroke = size.width * 0.145f
-            val inset = stroke / 2f
-            drawArc(
-                color = track,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - stroke, size.height - stroke),
-                style = Stroke(width = stroke, cap = StrokeCap.Butt)
-            )
-            var startAngle = -90f
-            shown.forEachIndexed { i, (color, share) ->
-                val sweep = share * 360f * appear.value
-                if (sweep > 0.6f) {
-                    // 选中某个分类时，其余扇区变淡，形成高亮
-                    val arcColor = if (selectedIndex >= 0 && i != selectedIndex) color.copy(alpha = 0.20f) else color
-                    drawArc(
-                        color = arcColor,
-                        startAngle = startAngle + 0.6f,
-                        sweepAngle = sweep - 1.2f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(width = stroke, cap = StrokeCap.Butt)
-                    )
-                }
-                startAngle += sweep
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(centerLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(centerValue, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-@Composable
 fun SwipeRow(
+    rowKey: Long = 0L,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     editLabel: String = "编辑",
@@ -1286,7 +974,7 @@ fun SwipeRow(
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val offsetX = remember { Animatable(0f) }
+    val offsetX = remember(rowKey) { Animatable(0f) }
     val maxSwipe = with(LocalDensity.current) { 144.dp.toPx() }
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.End) {
@@ -1313,7 +1001,7 @@ fun SwipeRow(
                 .background(MaterialTheme.colorScheme.surface)
                 // 点整行 = 打开编辑。左滑手势仍由下面的 pointerInput 优先处理，两者不冲突。
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .pointerInput(Unit) {
+                .pointerInput(offsetX) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {
@@ -1334,8 +1022,32 @@ fun SwipeRow(
 }
 
 @Composable
-fun TxRow(t: Tx, cat: Category?, textColor: Color, subColor: Color, showDate: Boolean = false) {
-    Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+fun TxRow(
+    t: Tx,
+    cat: Category?,
+    textColor: Color,
+    subColor: Color,
+    showDate: Boolean = false,
+    flash: Boolean = false,
+    flashKey: Int = 0
+) {
+    val flashAnim = remember { Animatable(0f) }
+    LaunchedEffect(flashKey, flash) {
+        if (flash && flashKey > 0) {
+            flashAnim.snapTo(0.16f)
+            flashAnim.animateTo(0f, tween(360, easing = FastOutSlowInEasing))
+        } else {
+            flashAnim.snapTo(0f)
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = flashAnim.value))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             Modifier
                 .size(40.dp)
@@ -1351,7 +1063,7 @@ fun TxRow(t: Tx, cat: Category?, textColor: Color, subColor: Color, showDate: Bo
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                (cat?.name ?: "") + (if (t.src == 1) " · 自动" else "") + " · " +
+                (if (t.note.isNotBlank() && cat != null) cat.name + " · " else "") + (if (t.src == 1) "自动 · " else "") +
                     (if (showDate) fmtMD(t.at) + " " + fmtHM(t.at) else fmtHM(t.at)),
                 fontSize = 12.sp, color = subColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis

@@ -20,12 +20,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 四套皮肤：默认（浅/深）之外的三套「画风」 */
+/** 默认风格支持浅色和深色；插画风格使用独立的配色与图形 */
 enum class UiStyle(val key: String, val label: String) {
     DEFAULT("default", "默认"),
     FLAT("flat", "扁平插画"),
     FRESH("fresh", "清新"),
-    RETRO("retro", "复古");
+    RETRO("retro", "复古"),
+    PUPPY("puppy", "线条小狗"),
+    POCKET("pocket", "哆啦A梦");
 
     companion object {
         fun of(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: DEFAULT

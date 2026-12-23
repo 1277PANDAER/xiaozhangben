@@ -1,0 +1,44 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="196dp" android:height="92dp"
+    android:viewportWidth="196" android:viewportHeight="92">
+    <path android:fillColor="#E7C996" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M25,80Q20,67 23,52C11,54 7,48 12,38C15,31 21,27 29,24C43,9 74,7 93,26C104,37 104,63 104,79Z" />
+    <path android:strokeColor="#FA6C60" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M23,58Q54,71 91,60" />
+    <path android:strokeColor="#151313" android:strokeWidth="3.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M23,52Q29,50 32,40" />
+    <group android:translateX="64" android:translateY="41" android:rotation="4">
+    <path android:fillColor="#151313"
+        android:pathData="M-16.45,0a2.45,2.45 0,1 0 4.9,0a2.45,2.45 0,1 0 -4.9,0Z" />
+    <path android:fillColor="#151313"
+        android:pathData="M11.55,0a2.45,2.45 0,1 0 4.9,0a2.45,2.45 0,1 0 -4.9,0Z" />
+    <path android:fillColor="#151313"
+        android:pathData="M-3.9,-1.4C-3.6,-4 4.1,-3.3 3.9,-1Q3.4,2.3 0,2.1Q-4,1.6 -3.9,-1.4Z" />
+    <path android:strokeColor="#151313" android:strokeWidth="3.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M0,1L0,6C-2.8,9.3 -9,11 -13.8,7.7M0,6C4,9.9 11.6,10.6 14,7" />
+    </group>
+    <path android:fillColor="#FFFFFF" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M93,81C90,76 92,72 92,70Q86,63 89,58Q85,51 89,45Q86,41 91,36L87,32Q81,28 83,21Q84,13 90,11Q96,7 100,11L109,21Q113,17 119,18Q125,14 130,16Q134,13 142,16Q151,15 155,21Q159,14 164,11Q170,6 175,10Q181,11 182,18Q187,25 181,29Q180,34 171,36Q175,40 173,46Q177,50 174,57Q176,64 171,69L172,81Z" />
+    <path android:strokeColor="#151313" android:strokeWidth="3.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M106,24L109,21M155,21L158,24M90,36L94,38M171,36L168,38" />
+    <group android:translateX="130" android:translateY="46" android:rotation="-4">
+    <path android:fillColor="#151313"
+        android:pathData="M-16.45,0a2.45,2.45 0,1 0 4.9,0a2.45,2.45 0,1 0 -4.9,0Z" />
+    <path android:fillColor="#151313"
+        android:pathData="M11.55,0a2.45,2.45 0,1 0 4.9,0a2.45,2.45 0,1 0 -4.9,0Z" />
+    <path android:fillColor="#151313"
+        android:pathData="M-3.9,-1.4C-3.6,-4 4.1,-3.3 3.9,-1Q3.4,2.3 0,2.1Q-4,1.6 -3.9,-1.4Z" />
+    <path android:strokeColor="#151313" android:strokeWidth="3.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M0,1L0,6C-2.8,9.3 -9,11 -13.8,7.7M0,6C4,9.9 11.6,10.6 14,7" />
+    </group>
+    <path android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M6,82Q92,79 190,81" />
+    <path android:fillColor="#E7C996" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M27,81C25,74 31,68 39,69C48,69 54,77 51,82Q51,88 42,87C36,88 29,88 27,81Z" />
+    <path android:fillColor="#E7C996" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M78,80C77,73 83,69 90,70C98,70 103,77 101,82Q100,88 91,87C85,88 79,87 78,80Z" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M99,80Q98,75 103,72Q105,68 112,69Q120,69 123,76Q127,87 116,87Q111,89 107,87Q101,88 99,80Z" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#151313" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M146,80Q146,74 151,72Q154,68 162,69Q171,69 173,77Q177,87 165,86Q160,89 155,87Q146,88 146,80Z" />
+</vector>

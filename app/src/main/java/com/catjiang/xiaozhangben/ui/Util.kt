@@ -150,24 +150,16 @@ fun yearStart(): Long {
     return dayStart(c.timeInMillis)
 }
 
-/** 金额输入：只留数字和一个小数点，最多两位小数、最多 7 位整数 */
-fun sanitizeAmount(raw: String): String {
-    var s = raw.filter { it.isDigit() || it == '.' }
-    val firstDot = s.indexOf('.')
-    if (firstDot >= 0) s = s.substring(0, firstDot + 1) + s.substring(firstDot + 1).replace(".", "")
-    val dot = s.indexOf('.')
-    if (dot >= 0 && s.length - dot - 1 > 2) s = s.substring(0, dot + 3)
-    val intLen = if (dot >= 0) dot else s.length
-    if (intLen > 7) s = if (dot >= 0) s.substring(intLen - 7) else s.takeLast(7)
-    return s
-}
-
-fun centsFromInput(s: String): Long {
-    if (s.isBlank() || s == ".") return 0L
-    val parts = s.split(".")
-    val yuan = parts[0].toLongOrNull() ?: 0L
-    val frac = (parts.getOrNull(1) ?: "").padEnd(2, '0').take(2).toLongOrNull() ?: 0L
-    return yuan * 100 + frac
+/** 保留原输入，不丢高位或四舍五入；只有余额允许负数。 */
+private val amountPattern = Regex("""(?:[0-9]{1,7}(?:\.[0-9]{0,2})?|\.[0-9]{1,2})""")
+internal fun parseCents(raw: String, signed: Boolean = false): Long? {
+    val negative = signed && raw.startsWith('-')
+    val text = if (negative) raw.drop(1) else raw
+    if (!amountPattern.matches(text)) return null
+    val whole = text.substringBefore('.').ifEmpty { "0" }.toLong()
+    val fraction = text.substringAfter('.', "").padEnd(2, '0').toLong()
+    val value = whole * 100L + fraction
+    return if (negative) -value else value
 }
 
 fun inputFromCents(c: Long): String {
