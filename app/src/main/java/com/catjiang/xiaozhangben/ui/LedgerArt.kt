@@ -63,6 +63,20 @@ internal fun ThemeShortcut(onClick: () -> Unit, active: Boolean, scene: Scene, t
     }
 }
 
+/** 背景图层没有点击行为或朗读内容，信息始终绘制在其上方。 */
+internal fun themeBackdrop(style: UiStyle): Int? = when (style) {
+    UiStyle.PUPPY -> R.drawable.ledger_puppy_ambient
+    UiStyle.POCKET -> R.drawable.ledger_pocket_ambient
+    UiStyle.DEFAULT -> null
+}
+
+@Composable
+internal fun ThemeWatermark(modifier: Modifier, style: UiStyle = LocalSkin.current.style) {
+    val resource = themeBackdrop(style) ?: return
+    Image(painterResource(resource), contentDescription = null, modifier = modifier, alpha = .10f,
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.TopEnd)
+}
+
 private fun wave(t: Float) = sin(t.coerceIn(0f, 1f) * PI).toFloat()
 private fun Float.phase(start: Float, length: Float) = ((this - start) / length).coerceIn(0f, 1f)
 
@@ -107,6 +121,16 @@ internal fun LedgerArt(
         }
         Box(Modifier.fillMaxSize().then(layer)) {
             Image(painterResource(scene.drawable(style)), null, Modifier.fillMaxSize())
+            if (style == UiStyle.POCKET && scene == Scene.HOME && play) Canvas(Modifier.fillMaxSize()) {
+                viewport(208f, 115f) {
+                    val closed = wave(clock.value.phase(.28f, .20f))
+                    if (closed > .05f) for (x in listOf(92f, 116f)) {
+                        drawOval(Color.White.copy(alpha = closed), Offset(x - 8, 13f), Size(16f, 27f))
+                        drawLine(Color(0xFF192534).copy(alpha = closed), Offset(x - 5, 29f), Offset(x + 5, 29f),
+                            2.2f, StrokeCap.Round)
+                    }
+                }
+            }
             if (dog && scene == Scene.HOME && play) Canvas(Modifier.fillMaxSize()) {
                 viewport(196f, 92f) {
                     val t = clock.value

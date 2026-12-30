@@ -65,6 +65,13 @@ internal fun rememberExpensePeriod(now: Long, onChange: () -> Unit): Pair<Expens
     }
 }
 
+internal fun visibleLegendRows(rows: List<LegendRow>, expanded: Boolean, selected: String): List<LegendRow> {
+    if (expanded || rows.size <= 3) return rows
+    val first = rows.take(3)
+    val active = rows.firstOrNull { it.catId == selected }
+    return if (active != null && active !in first) first.take(2) + active else first
+}
+
 private fun share(amount: Long, total: Long): String {
     val percent = if (total > 0) amount * 100.0 / total else 0.0
     return when {
@@ -143,6 +150,8 @@ internal fun ExpenseCard(
                 }
             }
     ) {
+        Box(Modifier.fillMaxWidth()) {
+        ThemeWatermark(Modifier.width(180.dp).height(80.dp).align(Alignment.TopEnd))
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(period.label, color = colors.onSurface, fontWeight = FontWeight.Bold,
@@ -182,6 +191,7 @@ internal fun ExpenseCard(
                 ExpenseBars(period, summary, cats, catMap, selected, toggle)
             }
         }
+        }
     }
 }
 
@@ -202,7 +212,7 @@ private fun ExpenseBars(
         Text("${summary.expenses.size} 笔支出", fontSize = 12.sp, color = colors.onSurfaceVariant)
     }
     Column(Modifier.animateContentSize(tween(200))) {
-        val visible = if (expanded) rows else rows.take(5)
+        val visible = visibleLegendRows(rows, expanded, selected)
         visible.forEach { row ->
             key(row.catId) {
                 val active = selected == row.catId
@@ -230,10 +240,11 @@ private fun ExpenseBars(
             }
         }
     }
-    if (rows.size > 5) {
+    if (rows.size > 3) {
         Text(if (expanded) "收起" else "查看全部 ${rows.size} 个分类", fontSize = 12.sp,
             color = colors.primary, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(top = 8.dp, bottom = 2.dp))
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).wrapContentHeight()
+                .clickable { expanded = !expanded }.padding(vertical = 10.dp))
     }
 }
 

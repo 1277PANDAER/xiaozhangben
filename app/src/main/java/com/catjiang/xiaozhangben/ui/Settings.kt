@@ -88,7 +88,7 @@ fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
             scope.launch {
                 try {
                     val json = vm.exportJson()
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    com.catjiang.xiaozhangben.data.BackupFiles().write(json) { ctx.contentResolver.openOutputStream(uri) }
                     Toast.makeText(ctx, "已导出到所选位置", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(ctx, "导出失败：" + e.message, Toast.LENGTH_SHORT).show()
@@ -100,7 +100,7 @@ fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
         if (uri != null) {
             scope.launch {
                 try {
-                    val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                    val text = com.catjiang.xiaozhangben.data.BackupFiles().read { ctx.contentResolver.openInputStream(uri) }
                     val (added, skipped) = vm.importJson(text)
                     Toast.makeText(ctx, "导入完成：新增 $added 笔" + if (skipped > 0) "，跳过 $skipped 笔" else "", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {

@@ -73,6 +73,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -146,7 +148,7 @@ internal fun HomeScreen(
             // —— 固定标题区（不参与滑动） ——
             Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp)) {
                 if (!searchOn) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)
+                    Box(Modifier.clip(CircleShape).semantics { contentDescription = "打开我的" }.clickable(onClick = onOpenProfile)
                         .padding(vertical = 3.dp)) {
                         UserAvatar(emoji = avatarText, path = avatarPath, size = 42.dp)
                     }
@@ -228,7 +230,6 @@ fun StatisticsScreen(
     var selectedCat by rememberSaveable { mutableStateOf("") }
     val (period, changePeriod) = rememberExpensePeriod(nowTick) { selectedCat = "" }
     var heatPage by rememberSaveable { mutableStateOf(36) }
-    var heatDay by rememberSaveable { mutableStateOf(0L) }
     var detailDay by remember { mutableStateOf(0L) }
     var trendMode by rememberSaveable { mutableStateOf("month") } // "month": 每月趋势; "day": 每日趋势
     var trendPoint by rememberSaveable { mutableStateOf(-1) }
@@ -286,10 +287,9 @@ fun StatisticsScreen(
                     BillsMonthHeat(
                         todayStart = todayStart,
                         dayTotals = allDayTotals,
-                        selDay = heatDay,
                         page = heatPage,
-                        onPageChange = { if (heatPage != it) { heatPage = it; heatDay = 0L } },
-                        onDayClick = { ts -> heatDay = ts; detailDay = ts }
+                        onPageChange = { heatPage = it },
+                        onDayClick = { ts -> detailDay = ts }
                     )
                 }
             }
@@ -406,7 +406,7 @@ private fun DayDetailOverlay(
                     Text("这一天没有支出记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp))
                 } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         items.forEach { t ->
                             val cat = catMap[t.catId]
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -497,7 +497,6 @@ private fun TrendBars(
 private fun BillsMonthHeat(
     todayStart: Long,
     dayTotals: Map<Long, Long>,
-    selDay: Long,
     page: Int,
     onPageChange: (Int) -> Unit,
     onDayClick: (Long) -> Unit
@@ -529,13 +528,19 @@ private fun BillsMonthHeat(
                                 val ts = dates[day - 1]
                                 val v = dayTotals[ts] ?: 0L
                                 val future = ts > todayStart
-                                val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-                                val base = MaterialTheme.colorScheme.primary
-                                val bg = if (future) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f) else if (v <= 0L) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else base.copy(alpha = (0.16f + ratio * 0.78f).coerceIn(0.16f, 0.92f))
-                                val isSel = selDay > 0L && ts == selDay
-                                val fg = if (!future && (isSel || (v > 0L && ratio > 0.5f))) Color.White else if (future) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f) else MaterialTheme.colorScheme.onSurface
-                                val bgSel = if (isSel) MaterialTheme.colorScheme.primary else bg
-                                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(bgSel).then(if (isSel) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(8.dp)) else Modifier).then(if (future) Modifier else Modifier.clickable { onDayClick(ts) }).padding(2.dp), contentAlignment = Alignment.Center) {
+                                val cellColors = expenseHeatCellColors(v, maxVal, future, MaterialTheme.colorScheme)
+                                val fg = cellColors.foreground
+                                Box(
+                                    Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
+                                        .background(cellColors.background)
+                                        .then(if (future) Modifier else Modifier.clickable(
+                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                            indication = null,
+                                            role = androidx.compose.ui.semantics.Role.Button
+                                        ) { onDayClick(ts) })
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(day.toString(), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg)
                                         if (v > 0L) Text("¥" + amountText(v), fontSize = 7.sp, lineHeight = 8.sp, color = fg.copy(alpha = 0.92f), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
@@ -668,7 +673,7 @@ private fun TxActionDialog(
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "删除后不会立即从统计中挽回，请确认不是误触。",
+                                        "删除后，这笔账单将从列表和统计中移除。",
                                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         lineHeight = 18.sp
                                     )

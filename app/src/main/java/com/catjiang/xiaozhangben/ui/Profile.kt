@@ -186,7 +186,7 @@ fun ProfileScreen(
             scope.launch {
                 try {
                     val json = vm.exportJson()
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    com.catjiang.xiaozhangben.data.BackupFiles().write(json) { ctx.contentResolver.openOutputStream(uri) }
                     Toast.makeText(ctx, "已导出", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(ctx, "导出失败：" + e.message, Toast.LENGTH_SHORT).show()
@@ -198,7 +198,7 @@ fun ProfileScreen(
         if (uri != null) {
             scope.launch {
                 try {
-                    val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                    val text = com.catjiang.xiaozhangben.data.BackupFiles().read { ctx.contentResolver.openInputStream(uri) }
                     val (added, skipped) = vm.importJson(text)
                     Toast.makeText(ctx, "导入完成：新增 $added 笔" + if (skipped > 0) "，跳过 $skipped 笔" else "", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
@@ -780,6 +780,7 @@ fun ProfileDrawer(
     var drawerBalInput by remember { mutableStateOf("") }
     var drawerProfileEdit by remember { mutableStateOf(false) }
     var soundDraft by rememberSaveable { mutableStateOf<SaveSound?>(null) }
+    var showBackup by remember { mutableStateOf(false) }
     var drawerNick by remember { mutableStateOf("") }
     var drawerAvatar by remember { mutableStateOf("") }
     val avatarFile = remember(settings.avatarPath) {
@@ -1024,6 +1025,7 @@ fun ProfileDrawer(
                 Text("常用", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 DrawerAction("分类管理", onClick = onOpenCats)
+                DrawerAction("账本备份") { showBackup = true }
                 DrawerAction("外观主题", showArt = true, onClick = onOpenTheme)
                 DrawerAction("记账音效", value = settings.saveSound.label) { soundDraft = settings.saveSound }
                 DrawerAction(
@@ -1058,6 +1060,8 @@ fun ProfileDrawer(
             }
         }
     }
+
+    if (showBackup) BackupDialog(vm) { showBackup = false }
 
     soundDraft?.let { selected ->
         SaveSoundDialog(

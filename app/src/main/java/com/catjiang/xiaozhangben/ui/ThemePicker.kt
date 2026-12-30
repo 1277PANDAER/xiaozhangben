@@ -104,6 +104,7 @@ private fun ThemeTile(option: AppTheme, selected: Boolean, modifier: Modifier, o
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.Center) {
+                    ThemeWatermark(Modifier.matchParentSize(), style)
                     if (style.illustrated) {
                         LedgerArt(style, Modifier.fillMaxSize(), Scene.PROFILE, animate = selected)
                     } else {

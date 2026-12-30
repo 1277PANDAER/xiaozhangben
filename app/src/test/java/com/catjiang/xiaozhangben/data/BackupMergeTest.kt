@@ -59,4 +59,33 @@ class BackupMergeTest {
         assertTrue(merged.isEmpty())
         assertEquals(1, skipped)
     }
+
+    @Test fun `历史收入在导入时保留类型且不和同内容支出合并`() {
+        val expense = tx(1, 1234, 1_700_000_000_000)
+        val income = expense.copy(type = 1)
+        val (merged, skipped) = mergeBackup(emptySet(), listOf(expense, income))
+        assertEquals(listOf(0, 1), merged.map { it.type })
+        assertEquals(2, merged.map { it.uid }.distinct().size)
+        assertEquals(0, skipped)
+    }
+
+    @Test fun `导出保留分类和交易类型同时过滤软删除记录`() {
+        val categories = listOf(Category("e1", "餐饮", ""), Category("i1", "旧收入", "", kind = 1),
+            Category("gone", "已删除", "", deletedAt = 3L))
+        val expense = Tx(catId = "e1", amount = 100, at = 1, created = 1)
+        val income = expense.copy(catId = "i1", type = 1)
+        val backup = backupOf(categories, listOf(expense, income, expense.copy(deletedAt = 3)), "test")
+        assertEquals(listOf(0, 1), backup.categories.map { it.kind })
+        assertEquals(listOf(0, 1), backup.transactions.map { it.type })
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val restored = json.decodeFromString(Backup.serializer(), json.encodeToString(Backup.serializer(), backup))
+        assertEquals(backup, restored)
+    }
+
+    @Test fun `旧分类字段缺少kind时仍默认为支出`() {
+        val json = kotlinx.serialization.json.Json
+        val backup = json.decodeFromString(Backup.serializer(),
+            """{"categories":[{"id":"e1","name":"餐饮","icon":""}],"transactions":[]}""")
+        assertEquals(0, backup.categories.single().kind)
+    }
 }

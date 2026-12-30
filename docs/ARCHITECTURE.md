@@ -37,7 +37,7 @@ Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记�
 
 1. **手动表单**在 `ui/Sheet.kt` 通过 `saveExpense` 提交。`ExpenseSave` 维护写入中、成功和失败状态，拦截重复提交，失败保留填写内容。编辑沿用原记录身份。
 2. **支付通知和文件导入**共用待确认队列。`CaptureService` 监听支付通知，`ui/CaptureImport.kt` 中的 `PendingActions` 提供「记一笔」和「导入账单」。前者复用手动表单，后者读取 CSV 或单表 XLSX。候选去重、分类与复核见 [自动记账设计](auto-capture-design.md)。只有 `confirmPending` 或 `confirmAllPendings` 提交成功后才计入支出。
-3. **JSON 备份**由 `importJson` 合并分类及交易。`mergeBackup` 按 `uid` 比较本地账单和本批记录。旧备份缺少 `uid` 时用发生时间、金额、备注和分类生成稳定标识。备份合并与支付平台明细的预览、入队是两条独立路径。
+3. **JSON 备份**由 `importJson` 合并分类及交易。活跃抽屉中的 `BackupDialog` 管理文件选择、处理与错误状态。`BackupFiles` 在 IO 线程打开、读写和关闭文件流，空流明确失败。`mergeBackup` 按 `uid` 比较本地账单和本批记录。旧备份缺少 `uid` 时用发生时间、金额、备注和分类生成稳定标识。备份合并与支付平台明细的预览、入队是两条独立路径。备份模型、纯合并和导出转换位于 `data/Backup.kt`。导出在同一个 Room 事务读取全部分类与交易，再过滤软删除记录，保留历史交易 `type` 与分类 `kind`。序列化与解码放在 Default 线程。当前 JSON 仅含账目和分类，不包含头像、设置与待确认记录。
 
 ### 入账与回执（v1.13.34，versionCode 129）
 
@@ -53,6 +53,10 @@ Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记�
 
 正式账单删除统一调用条件软删除，仅更新 `deletedAt IS NULL` 的记录并返回受影响行数。`DeleteFeedback` 在实际写入后发送无重播的事件，失败和重复操作不发送。前台界面消费事件，通过现有播放器播放约 260 毫秒的 `delete_whoosh.wav`。关闭记账音效同时关闭删除声音，使用媒体音量。资源由 `tools/make_delete_sound.py` 生成，属于无旋律的原创噪声音效。后台和页面重建不会补播旧事件。
 
+## 统计与摘要
+
+统计热力图的颜色由 `ExpenseHeatmap.kt` 根据金额、当月最大金额和未来日期状态计算。日期点击仅打开明细，不持久保存选中日期，不改变颜色或边框。明细弹层的列表使用剩余空间并允许滚动，头部与补记按钮保持可见。首页分类摘要默认三项，展开显示全量，收起时保留当前筛选分类。底部导航采用最小高度和标签行高，随放大字体容纳文字，并向读屏提供角色和选中状态。
+
 ## 外观主题
 
 | 主题 | `ui_style` | `theme_mode` |
@@ -64,6 +68,7 @@ Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记�
 
 - `AppTheme.from` 读取原有两个偏好键，已移除的风格与跟随系统回退为浅色。`setTheme` 在同一次 DataStore 编辑中保存两个键。`UiStyle.DEFAULT` 由浅色和深色共用，插画主题各自使用固定配色。
 - `ThemePickerOverlay` 使用两列等宽、统一预览和标题高度的卡片，选中边框不会改变布局尺寸。`XzbTheme` 提供颜色和 `LocalSkin`。新增界面复用 `SkinCard`、`BadgedIcon`、`MaterialTheme` 和 `skin.chart`，并核对四种主题。
+- `ThemeWatermark` 按比例绘制两个插画主题的淡色背景，摘要卡限制在右上区域，不覆盖图表与列表主体。该图层没有点击和朗读内容。
 - `LedgerArt` 按页面选择本地插画和场景。`LocalArtMotion` 读取独立的 `art_motion` 偏好，默认开启。插画主题可在场景预览中点「记录成功」测试反馈，无需写入账单。
 
 ## 维护约定

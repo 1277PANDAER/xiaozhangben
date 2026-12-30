@@ -7,6 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,6 +23,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,7 +317,7 @@ private fun AppRoot(vm: AppViewModel, openPending: Boolean, onHandled: () -> Uni
                             )
                         }
                         .navigationBarsPadding()
-                        .height(68.dp),
+                        .heightIn(min = 68.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -321,7 +326,7 @@ private fun AppRoot(vm: AppViewModel, openPending: Boolean, onHandled: () -> Uni
                         label = "账单",
                         onClick = { tab = "bills" }
                     ) { tint ->
-                        Icon(Icons.Filled.List, contentDescription = "账单", tint = tint)
+                        Icon(Icons.Filled.List, contentDescription = null, tint = tint)
                     }
                     Box(Modifier.width(88.dp), contentAlignment = Alignment.Center) {
                         val fabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -335,7 +340,9 @@ private fun AppRoot(vm: AppViewModel, openPending: Boolean, onHandled: () -> Uni
                             Modifier
                                 .graphicsLayer { scaleX = fabScale; scaleY = fabScale }
                                 .clip(CircleShape)
+                                .semantics { contentDescription = "记一笔" }
                                 .clickable(
+                                    role = Role.Button,
                                     onClickLabel = "记一笔",
                                     interactionSource = fabInteraction,
                                     indication = null
@@ -498,7 +505,9 @@ private fun XzbNavItem(
     Column(
         Modifier
             .clip(RoundedCornerShape(20.dp))
+            .semantics(mergeDescendants = true) { this.selected = selected }
             .clickable(
+                role = Role.Tab,
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
@@ -517,7 +526,10 @@ private fun XzbNavItem(
         Spacer(Modifier.height(2.dp))
         Text(
             label,
+            style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
+            lineHeight = 14.sp,
+            maxLines = 1,
             color = if (selected) primary else idle
         )
     }
