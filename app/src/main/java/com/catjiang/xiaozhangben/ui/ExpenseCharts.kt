@@ -47,18 +47,19 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlin.math.*
 
-internal fun periodBackAfterSwipe(current: Int, dragDeltaX: Float): Int =
-    if (dragDeltaX < 0f) current + 1 else (current - 1).coerceAtLeast(0)
+/** 手指从右往左扫（delta<0）= 查看更晚/当前周期，最多停在当前周期；手指从左往右扫（delta>0）= 回看更早历史。 */
+internal fun periodShiftAfterSwipe(current: Int, dragDeltaX: Float): Int =
+    if (dragDeltaX < 0f) (current + 1).coerceAtMost(0) else current - 1
 
 @Composable
 internal fun rememberExpensePeriod(now: Long, onChange: () -> Unit): Pair<ExpensePeriod, (PeriodUnit, Int) -> Unit> {
     var unit by rememberSaveable { mutableStateOf(PeriodUnit.MONTH) }
-    var back by rememberSaveable { mutableIntStateOf(0) }
-    val period = remember(now, unit, back) { expensePeriod(now, unit, back) }
+    var shift by rememberSaveable { mutableIntStateOf(0) }
+    val period = remember(now, unit, shift) { expensePeriod(now, unit, shift) }
     return period to { next: PeriodUnit, steps: Int ->
-        if (next != unit || steps != back) {
+        if (next != unit || steps != shift) {
             unit = next
-            back = steps.coerceAtLeast(0)
+            shift = steps.coerceAtMost(0)
             onChange()
         }
     }
@@ -85,7 +86,7 @@ internal fun ExpenseCard(
     val scope = rememberCoroutineScope()
     var cardOffset by remember { mutableFloatStateOf(0f) }
     var cardWidth by remember { mutableIntStateOf(0) }
-    val periodBack = period.back
+    val periodShift = period.shift
     val periodUnit = period.unit
 
     var motion by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -99,9 +100,9 @@ internal fun ExpenseCard(
     }
 
     fun changeWithSlide(direction: Int) {
-        // direction=-1 表示手指向左，进入更早一期。direction=1 表示向右回到较新一期。
-        val nextBack = periodBackAfterSwipe(periodBack, direction.toFloat())
-        if (direction > 0 && periodBack == 0) {
+        // 卡片向右翻（direction=-1）：查看更晚/当前周期；卡片向左翻（direction=1）：回看更早历史。
+        val nextShift = periodShiftAfterSwipe(periodShift, direction.toFloat())
+        if (nextShift == periodShift) {
             settleCard(0f)
             return
         }
@@ -111,7 +112,7 @@ internal fun ExpenseCard(
         motion = scope.launch {
             val outgoing = Animatable(cardOffset)
             outgoing.animateTo(exit, tween(180)) { cardOffset = value }
-            change(periodUnit, nextBack)
+            change(periodUnit, nextShift)
             cardOffset = -exit
             val incoming = Animatable(-exit)
             incoming.animateTo(0f, tween(220)) { cardOffset = value }
@@ -122,7 +123,7 @@ internal fun ExpenseCard(
         modifier = Modifier.fillMaxWidth()
             .offset { IntOffset(cardOffset.roundToInt(), 0) }
             .onSizeChanged { cardWidth = it.width }
-            .pointerInput(period.unit, period.back) {
+            .pointerInput(period.unit, period.shift) {
                 // 只在横向手势结束后翻一期，手指移动期间卡片同步跟手。
                 var dx = 0f
                 detectHorizontalDragGestures(
@@ -159,7 +160,7 @@ internal fun ExpenseCard(
                     }
                 }
             }
-            if (period.back > 0) {
+            if (period.shift != 0) {
                 val label = when (period.unit) {
                     PeriodUnit.DAY -> "回到今天"
                     PeriodUnit.MONTH -> "回到本月"
@@ -171,9 +172,9 @@ internal fun ExpenseCard(
             if (summary.rows.isEmpty() || summary.total <= 0L) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 130.dp).padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    LedgerArt(LocalSkin.current.style, Modifier.width(148.dp).height(94.dp), full = true)
+                    LedgerArt(LocalSkin.current.style, Modifier.width(148.dp).height(94.dp), Scene.SLEEP)
                     Text("这段时间暂无支出", fontSize = 14.sp, color = colors.onSurfaceVariant)
-                    if (period.back == 0 && !ring) Text("点下方 ＋ 记一笔", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                    if (period.shift == 0 && !ring) Text("点下方 ＋ 记一笔", fontSize = 12.sp, color = colors.onSurfaceVariant)
                 }
             } else if (ring) {
                 ExpenseRing(summary, catMap, selected, toggle)
@@ -218,7 +219,7 @@ private fun ExpenseBars(
                     Box(Modifier.weight(1f).height(9.dp).clip(RoundedCornerShape(50))
                         .background(colors.onSurface.copy(alpha = 0.055f))) {
                         Box(Modifier.fillMaxWidth((ratio * progress.value).coerceIn(0f, 1f)).fillMaxHeight()
-                            .background(color, RoundedCornerShape(50)))
+                            .clip(RoundedCornerShape(50)).background(color))
                     }
                     Text(moneyAligned(row.amount), fontSize = 13.sp, color = colors.onSurface,
                         fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,

@@ -28,8 +28,8 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (CaptureService.listenerEnabled(ctx)) {
-                    val (on, _, _) = CapturePrefs.read(ctx)
-                    if (on) CaptureService.ensureRunning(ctx)
+                    val (on, wx, ali) = CapturePrefs.read(ctx)
+                    if (on && (wx || ali)) CaptureService.ensureRunning(ctx)
                 }
             } catch (_: Exception) {
             } finally {

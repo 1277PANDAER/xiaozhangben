@@ -1,5 +1,6 @@
 package com.catjiang.xiaozhangben.capture
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -25,6 +26,12 @@ import com.catjiang.xiaozhangben.ui.money
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -32,7 +39,7 @@ class CaptureService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dao by lazy { AppDb.get(applicationContext).dao() }
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scanLock = Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -43,119 +50,128 @@ class CaptureService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         live = this
+        connection.value = true
         log("监听已连接（开始接收系统通知）")
-        startFg()
-        sweepActive()
+        scope.launch {
+            if (live !== this@CaptureService) return@launch
+            if (enabled()) {
+                startFg()
+                rescan()
+            } else stopFg()
+        }
     }
 
     override fun onListenerDisconnected() {
         log("监听已断开 → 请求系统重新绑定")
-        if (live === this) live = null
-        // ColorOS 会周期性断开监听/冻结进程；主动 requestRebind 能把重连从「等下次通知」提前到几秒内
-        main.postDelayed({
-            try {
-                requestRebind(ComponentName(this, CaptureService::class.java))
-            } catch (e: Exception) {
-                log("requestRebind 失败 ${e.message}")
-            }
-        }, 3_000L)
+        if (live === this) {
+            live = null
+            connection.value = false
+        }
+        scheduleRebind(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startFg()
+        scope.launch { if (!enabled()) stopFg() }
         return START_STICKY
     }
 
     override fun onDestroy() {
         log("服务销毁(onDestroy)")
-        if (live === this) live = null
+        if (live === this) {
+            live = null
+            connection.value = false
+        }
+        scope.cancel()
         super.onDestroy()
     }
 
-    fun sweepActive() {
-        scope.launch {
-            try {
-                activeNotifications?.forEach { sbn -> feed(sbn, fromSweep = true) }
-            } catch (_: Exception) {
-            }
-        }
+    private suspend fun enabled(): Boolean {
+        return try {
+            val (on, wx, ali) = CapturePrefs.read(applicationContext)
+            on && (wx || ali) && listenerEnabled(applicationContext)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { false }
     }
 
-    private fun channelOf(pkg: String): String = when (pkg) {
-        Rules.PKG_WX -> "微信"
-        Rules.PKG_ALI -> "支付宝"
-        else -> pkg
-    }
-
-    private fun feed(sbn: StatusBarNotification, fromSweep: Boolean = false) {
-        val selfTest = sbn.tag == SELF_TAG
-        if (selfTest && fromSweep) return
-        val pkg = if (selfTest) Rules.PKG_WX else (sbn.packageName ?: return)
-        if (!selfTest && pkg != Rules.PKG_WX && pkg != Rules.PKG_ALI) return
-        if (sbn.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) return
-        val ex = sbn.notification.extras
-        val title = ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: ""
-        val text = (ex.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString() ?: "") +
-            "\n" + (ex.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString() ?: "")
-        var ts = sbn.notification.`when`
-        if (ts <= 0L || ts > System.currentTimeMillis() + 60_000L) ts = sbn.postTime
-        // 补捞窗口：原先 30 分钟会漏掉被冻结几小时的通知，放宽到 12 小时
-        if (fromSweep && System.currentTimeMillis() - ts > 12 * 3600_000L) return
-        // 诊断：先把「确实收到了通知」记下来，用来区分「根本没收到」和「收到了但没识别」
-        if (!selfTest && !fromSweep) log("收到 " + channelOf(pkg) + " | " + redact(title))
-        val sig = "$pkg|${sbn.key}|$ts"
-        scope.launch {
-            try {
-                handle(pkg, title, text, ts, sig, selfTest, fromSweep)
-            } catch (e: Exception) {
-                log("handle异常 ${e.message}")
-            }
-        }
+    private suspend fun scan(): Int? = scanLock.withLock {
+        if (!enabled() || live !== this) return@withLock null
+        val active = runCatching { activeNotifications }.getOrNull() ?: return@withLock null
+        var count = 0
+        for (sbn in active) count += feed(sbn, fromSweep = true)
+        count
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        feed(sbn)
+        if (sbn.packageName != Rules.PKG_WX && sbn.packageName != Rules.PKG_ALI &&
+            !(sbn.packageName == packageName && sbn.tag == SELF_TAG)) return
+        scope.launch { feed(sbn, fromSweep = false) }
     }
 
-    private suspend fun handle(pkg: String, title: String, text: String, ts: Long, sigBase: String, selfTest: Boolean, fromSweep: Boolean) {
-        val (on, wx, ali) = CapturePrefs.read(applicationContext)
-        val c = Rules.parse(pkg, title, text)
-        if (c == null) {
-            if (Rules.titleOk(title) && !selfTest) {
-                log("忽略(${Rules.diagnose(title, text)})${if (on) "" else "[总开关关]"} ${channelOf(pkg)} | ${redact(title)} | ${redact(text.replace("\n", " ").take(120))}")
+    private suspend fun feed(sbn: StatusBarNotification, fromSweep: Boolean): Int {
+        val self = sbn.packageName == packageName && sbn.tag == SELF_TAG
+        if (self && fromSweep) return 0
+        val pkg = if (self) Rules.PKG_WX else sbn.packageName
+        if (pkg != Rules.PKG_WX && pkg != Rules.PKG_ALI) return 0
+        var count = 0
+        try {
+            val (on, wx, ali) = CapturePrefs.read(applicationContext)
+            if (!on || (pkg == Rules.PKG_WX && !wx) || (pkg == Rules.PKG_ALI && !ali)) return 0
+            val n = sbn.notification
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return 0
+            val now = System.currentTimeMillis()
+            val timestamp = noticeTime(n.`when`, sbn.postTime, now)
+            val extras = n.extras ?: return 0
+            fun field(key: String) = extras.getCharSequence(key)?.toString().orEmpty()
+            val fields = buildList {
+                add(field(Notification.EXTRA_BIG_TEXT))
+                add(field(Notification.EXTRA_TEXT))
+                extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { add(it.toString()) }
+                add(field(Notification.EXTRA_SUB_TEXT))
+                add(field(Notification.EXTRA_SUMMARY_TEXT))
+                add(field(Notification.EXTRA_INFO_TEXT))
             }
-            return
+            val messages = runCatching {
+                NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)?.messages?.map {
+                    NoticeMessage(it.person?.name?.toString(), it.text.toString(), it.timestamp)
+                }
+            }.getOrNull().orEmpty()
+            val notices = paymentNotices(field(Notification.EXTRA_TITLE), field(Notification.EXTRA_TITLE_BIG),
+                field(Notification.EXTRA_CONVERSATION_TITLE), fields, messages, timestamp, now)
+            for (notice in notices) {
+                if (fromSweep && now - notice.at > 12 * 3600_000L) continue
+                val payment = Rules.parse(pkg, notice.title, notice.body)
+                if (payment == null) {
+                    if (!fromSweep && Rules.titleOk(notice.title)) log("忽略(" + Rules.diagnose(notice.title, notice.body) + ")")
+                    continue
+                }
+                val order = notice.orderId
+                val legacy = "$pkg|${sbn.key}|${notice.at}|${payment.amount}"
+                val sig = if (order.isBlank()) legacy else orderSignal(payment.channel, order)
+                if (dao.hasSignal(sig) != 0 && (sig == legacy || dao.hasSignal(legacy) != 0)) continue
+                val suggestion = CategorySuggestion(dao.catFlow().first(), dao.txFlow().first())
+                val cat = suggestion.suggest(payment.merchant, notice.title + " " + notice.body)
+                val at = if (notice.body.contains("时间")) receiptTime(notice.body, now) ?: notice.at else notice.at
+                if (fromSweep && now - at > 12 * 3600_000L) continue
+                val pending = Pending(channel = payment.channel, amount = payment.amount, merchant = payment.merchant,
+                    catId = cat, at = at, created = now)
+                if (!dao.acceptNotice(pending, Signal(legacy, now), sig)) continue
+                count++
+                dao.pruneSignals(now - 7 * 24 * 3600_000L)
+                markLast()
+                log("命中" + (if (fromSweep) "[补扫]" else "") + (Rules.channelLabel[payment.channel] ?: ""))
+                runCatching { notifyReview(payment) }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            log("读取失败 " + e.javaClass.simpleName)
         }
-        if (!on) { log("拒绝(总开关关) $title"); return }
-        if (c.channel == "wechat" && !wx) return
-        if (c.channel == "alipay" && !ali) return
-        val sig = "$sigBase|${c.amount}"
-        val cats = dao.catFlow().first()
-        val catId = Rules.suggest(cats, title + text + c.merchant)
-        val now = System.currentTimeMillis()
-        val accepted = dao.acceptCaptured(
-            Pending(channel = c.channel, amount = c.amount, merchant = c.merchant, catId = catId, at = ts, created = now),
-            Signal(sig, now)
-        )
-        if (!accepted) { log("去重(同一事件) -¥** ${channelOf(pkg)}"); return }
-        dao.pruneSignals(now - 7 * 24 * 3600_000L)
-        markLast()
-        log("命中${if (selfTest) "[自测]" else ""}${if (fromSweep) "[补捞]" else ""} ${channelOf(pkg)} -¥** ${redact(c.merchant)} | ${redact(title)}")
-        notifyReview(c)
+        return count
     }
 
     private suspend fun markLast() {
-        try {
-            applicationContext.dataStore.edit { it[CapturePrefs.LAST] = System.currentTimeMillis() }
-        } catch (_: Exception) {
-        }
-    }
-
-    /** 日志脱敏：数字→*，商户只保留首字，避免日志里留下金额和完整商户名 */
-    private fun redact(s: String): String {
-        if (s.isEmpty()) return s
-        val noDigits = s.replace(Regex("[0-9０-９]"), "*")
-        return if (noDigits.length <= 6) noDigits else noDigits.take(6) + "…"
+        applicationContext.dataStore.edit { it[CapturePrefs.LAST] = System.currentTimeMillis() }
     }
 
     private fun log(msg: String) {
@@ -172,7 +188,7 @@ class CaptureService : NotificationListenerService() {
 
     private fun startFg() {
         try {
-            val pi = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val pi = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).putExtra("page", "pending"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = NotificationCompat.Builder(this, RUN_CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_fg)
                 .setContentTitle("小账本正在监听支付通知")
@@ -191,7 +207,7 @@ class CaptureService : NotificationListenerService() {
 
     fun stopFg() {
         try {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         } catch (_: Exception) {
         }
@@ -243,17 +259,31 @@ class CaptureService : NotificationListenerService() {
                 .setContentText("你已支付￥0.01 商户：连通性测试")
                 .setAutoCancel(true)
                 .build()
-            nm.notify(SELF_TAG, (System.currentTimeMillis() % 80_000L).toInt() + 2000, n)
+            nm.notify(SELF_TAG, id, n)
             // 权限开着但服务没被系统连上（ColorOS 冻结的典型表现）：仍发了通知，只是收不到
             return if (isListening()) 1 else -2
         }
 
         fun restartListener(ctx: Context) {
-            try {
-                ctx.stopService(Intent(ctx, CaptureService::class.java))
-            } catch (_: Exception) {
-            }
+            if (!listenerEnabled(ctx)) return
+            runCatching { live?.requestUnbind() }
+            scheduleRebind(ctx.applicationContext)
             ensureRunning(ctx)
+        }
+
+        private val connection = MutableStateFlow(false)
+        val connected = connection.asStateFlow()
+
+        private fun scheduleRebind(ctx: Context) {
+            CoroutineScope(Dispatchers.IO).launch {
+                kotlinx.coroutines.delay(1500L)
+                runCatching {
+                    val (on, wx, ali) = CapturePrefs.read(ctx)
+                    if (on && (wx || ali) && listenerEnabled(ctx) && live == null) {
+                        requestRebind(ComponentName(ctx, CaptureService::class.java))
+                    }
+                }
+            }
         }
 
         @Volatile
@@ -313,6 +343,7 @@ class CaptureService : NotificationListenerService() {
 
         fun ensureRunning(ctx: Context) {
             if (!listenerEnabled(ctx)) return
+            if (live == null) scheduleRebind(ctx.applicationContext)
             try {
                 ctx.startForegroundService(Intent(ctx, CaptureService::class.java))
             } catch (_: Exception) {
@@ -324,8 +355,10 @@ class CaptureService : NotificationListenerService() {
         }
 
         fun sweepNow() {
-            live?.sweepActive()
+            live?.scope?.launch { rescan() }
         }
+
+        suspend fun rescan(): Int? = live?.scan()
 
         fun stopNow(ctx: Context) {
             live?.stopFg()

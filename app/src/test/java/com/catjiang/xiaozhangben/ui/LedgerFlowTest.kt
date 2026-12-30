@@ -51,11 +51,22 @@ class LedgerFlowTest {
         fun day(n: Int) = LocalDate.of(2026, 3, n).atStartOfDay(zone).toInstant().toEpochMilli()
         assertEquals(1, daysBack(day(9), day(8), zone))
         assertEquals(0, daysBack(day(8), day(9), zone))
-        assertTrue(day(8) in expensePeriod(day(9), PeriodUnit.DAY, daysBack(day(9), day(8), zone), zone).window)
+        assertTrue(day(8) in expensePeriod(day(9), PeriodUnit.DAY, -daysBack(day(9), day(8), zone), zone).window)
     }
     @Test fun styleKeysRemainUnique() {
         for (style in UiStyle.entries) assertEquals(style, UiStyle.of(style.key))
         assertEquals(UiStyle.DEFAULT, UiStyle.of("unknown"))
+    }
+    @Test fun illustratedThemesHaveDistinctSceneLayers() {
+        assertEquals(setOf(UiStyle.PUPPY, UiStyle.POCKET),
+            UiStyle.entries.filter { it.illustrated }.toSet())
+        assertTrue(UiStyle.PUPPY.animatedLayers)
+        assertFalse(UiStyle.POCKET.animatedLayers)
+        for (scene in Scene.entries) {
+            val ids = listOf(UiStyle.PUPPY, UiStyle.POCKET).map { scene.drawable(it) }
+            assertEquals(2, ids.toSet().size)
+            assertTrue(ids.all { it != 0 })
+        }
     }
     @Test fun trendsStopAtTodayAndRespectLeapYears() {
         val zone = ZoneId.of("Asia/Shanghai")

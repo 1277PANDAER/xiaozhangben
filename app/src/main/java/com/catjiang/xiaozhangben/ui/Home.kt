@@ -36,11 +36,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -71,6 +74,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -142,17 +146,12 @@ internal fun HomeScreen(
             // —— 固定标题区（不参与滑动） ——
             Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp)) {
                 if (!searchOn) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)) {
+                    Box(Modifier.clip(CircleShape).clickable(onClick = onOpenProfile)
+                        .padding(vertical = 3.dp)) {
                         UserAvatar(emoji = avatarText, path = avatarPath, size = 42.dp)
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "我的", fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        fontFamily = skin.titleFamily, color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.clickable(onClick = onOpenProfile).padding(vertical = 8.dp)
-                    )
                     Spacer(Modifier.weight(1f))
-                    ThemeShortcut(onOpenTheme, active, pulseKey)
+                    ThemeShortcut(onOpenTheme, active, Scene.HOME, period)
                     IconButton(onClick = { searchOn = true }) {
                         Icon(Icons.Filled.Search, contentDescription = "搜索账单", tint = MaterialTheme.colorScheme.onBackground)
                     }
@@ -221,8 +220,8 @@ internal fun HomeScreen(
 @Composable
 fun StatisticsScreen(
     cats: List<Category>, txs: List<Tx>, nowTick: Long,
-    onViewDay: (Long) -> Unit, onAddDay: (Long) -> Unit,
-    onOpenTheme: () -> Unit, active: Boolean, artPulse: Int
+    onAddDay: (Long) -> Unit,
+    onOpenTheme: () -> Unit, active: Boolean
 ) {
     val skin = LocalSkin.current
     val catMap = remember(cats) { cats.associateBy { it.id } }
@@ -230,6 +229,7 @@ fun StatisticsScreen(
     val (period, changePeriod) = rememberExpensePeriod(nowTick) { selectedCat = "" }
     var heatPage by rememberSaveable { mutableStateOf(36) }
     var heatDay by rememberSaveable { mutableStateOf(0L) }
+    var detailDay by remember { mutableStateOf(0L) }
     var trendMode by rememberSaveable { mutableStateOf("month") } // "month": 每月趋势; "day": 每日趋势
     var trendPoint by rememberSaveable { mutableStateOf(-1) }
     var trendMonth by rememberSaveable { mutableStateOf(0) }
@@ -253,15 +253,16 @@ fun StatisticsScreen(
     }
     val summary = remember(txs, period.window) { summarizeExpenses(txs, period.window) }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().blur(if (detailDay > 0L) 10.dp else 0.01.dp),
         contentPadding = PaddingValues(18.dp, 10.dp, 18.dp, 110.dp)
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("统计", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = skin.titleFamily,
                     color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                ThemeShortcut(onOpenTheme, active, artPulse)
+                ThemeShortcut(onOpenTheme, active, Scene.STATS, period)
             }
             Spacer(Modifier.height(14.dp))
             ExpenseCard(period, changePeriod, summary, cats, catMap, selectedCat, { selectedCat = it }, ring = true)
@@ -279,7 +280,7 @@ fun StatisticsScreen(
                 Column(Modifier.padding(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("左右滑动切换月份", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Text("点日期查账或补记", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("点日期查看当日明细", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(6.dp))
                     BillsMonthHeat(
@@ -288,17 +289,8 @@ fun StatisticsScreen(
                         selDay = heatDay,
                         page = heatPage,
                         onPageChange = { if (heatPage != it) { heatPage = it; heatDay = 0L } },
-                        onDayClick = { ts -> heatDay = if (heatDay == ts) 0L else ts }
+                        onDayClick = { ts -> heatDay = ts; detailDay = ts }
                     )
-                    if (heatDay > 0L) {
-                        val spent = allDayTotals[heatDay] ?: 0L
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${fmtMD(heatDay)} · ${moneyAligned(spent)}", fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            if (spent > 0) TextButton(onClick = { onViewDay(heatDay) }) { Text("查明细") }
-                            TextButton(onClick = { onAddDay(heatDay) }) { Text("补记") }
-                        }
-                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -367,6 +359,77 @@ fun StatisticsScreen(
             }
         }
 
+    }
+    if (detailDay > 0L) DayDetailOverlay(
+        day = detailDay,
+        txs = txs,
+        cats = cats,
+        onAdd = { val day = detailDay; detailDay = 0L; onAddDay(day) },
+        onDismiss = { detailDay = 0L }
+    )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayDetailOverlay(
+    day: Long,
+    txs: List<Tx>,
+    cats: List<Category>,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val catMap = remember(cats) { cats.associateBy { it.id } }
+    val items = remember(txs, day) {
+        txs.filter { it.type == 0 && it.deletedAt == null && dayStart(it.at) == day }.sortedByDescending { it.at }
+    }
+    val total = items.sumOf { it.amount }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+    )) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.34f)).clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss
+        ))
+        SkinCard(Modifier.align(Alignment.Center).padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 560.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtDateCN(day), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.width(10.dp))
+                    Text(money(total), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                }
+                Spacer(Modifier.height(4.dp))
+                if (items.isEmpty()) {
+                    Text("这一天没有支出记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp))
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        items.forEach { t ->
+                            val cat = catMap[t.catId]
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(cat?.icon ?: emo(0x1F4E6), fontSize = 18.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(if (t.note.isNotBlank()) t.note else (cat?.name ?: "未知"), fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text((cat?.name ?: "") + " · " + fmtHM(t.at), fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("-" + moneyAligned(t.amount), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().height(44.dp)) { Text("补记这一天") }
+            }
+        }
+    }
     }
 }
 
@@ -736,8 +799,7 @@ private fun HomePage(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surface),
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
                         contentAlignment = Alignment.Center
                     ) { SortMenu(sortMode, onSortChange) }
                 }

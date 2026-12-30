@@ -144,6 +144,125 @@ class RulesTest {
         assertEquals(200000000L, parse(wx, "微信支付", "你已支付￥2000000.00")!!.amount)
     }
 
+    // ---------- 通知字段合并和金额识别（合成样本） ----------
+
+    @Test
+    fun expandedAndCollapsedFieldsShareOneAmount() {
+        val result = parse(wx, "微信支付", "你已支付￥28.60\n你已支付￥28.60\n商户名称：北门餐厅\n可用余额￥10.20")
+        assertEquals(Captured("wechat", 2860L, "北门餐厅"), result)
+    }
+
+    @Test
+    fun appTitleAndServicePrefixCanIdentifyPayment() {
+        assertEquals(1340L, parse(ali, "支付宝", "你有一笔13.40元的支出，点击领取6个支付宝积分。")?.amount)
+        assertEquals(321L, parse(wx, "微信", "微信支付：你已支付￥3.21")?.amount)
+        assertEquals(321L, parse(wx, "", "【微信支付】你已支付￥3.21")?.amount)
+        assertEquals(580L, parse(ali, "自动扣款成功", "金额：5.80元")?.amount)
+    }
+
+    @Test
+    fun genericChatOrAmountOnlyDoesNotCount() {
+        assertNull(parse(wx, "朋友", "微信支付：你已支付￥88.00"))
+        assertNull(parse(wx, "朋友的微信支付群", "支付成功 88.00元"))
+        assertNull(parse(wx, "微信", "已支付￥88.00"))
+        assertNull(parse(wx, "微信支付", "￥88.00"))
+        assertNull(parse(ali, "支付宝", "¥88.00"))
+    }
+
+    @Test
+    fun actualChargeExcludesOrderPriceSavingsAndBalance() {
+        assertEquals(950L, parse(wx, "微信支付", "支付成功\n交易金额：18.50元\n优惠：9元\n实付：9.50元")?.amount)
+        assertEquals(960L, parse(wx, "微信支付", "支付成功\n9.60\n收款方：小区便利店")?.amount)
+        assertNull(parse(wx, "微信支付", "支付成功\n交易金额：18.50元\n实付：0.00元"))
+        val text = "订单金额：￥105，优惠：5元，实付金额：￥100，账户余额：￥1,905.55"
+        assertEquals(10000L, parse(ali, "交易提醒", text)?.amount)
+        assertEquals(2999L, parse(wx, "微信支付", "已支付￥29.99，立减9元，余额为￥5.09")?.amount)
+        assertNull(parse(wx, "微信支付", "订单金额：￥50，实付0.00元，余额900元"))
+        assertNull(parse(ali, "支付成功", "优惠12元，余额￥500.00"))
+    }
+
+    @Test
+    fun normalizedCurrencyNumbersAndExplicitFields() {
+        assertEquals(250L, parse(ali, "支付成功", "已支付\n支付金额：￥2.50")?.amount)
+        val result = parse(wx, "微信支付", "扣款金额：￥１，２３４．５０\n收款方：小区超市 支付方式：余额")
+        assertEquals(Captured("wechat", 123450L, "小区超市"), result)
+        assertEquals(567L, parse(ali, "消费通知", "消费金额：5.67\n交易对方：便利店")?.amount)
+        assertEquals(123L, parse(ali, "支付成功", "支付金额：CNY 1.23")?.amount)
+        assertEquals(123L, parse(ali, "支付成功", "支付金额：人民币1.23元")?.amount)
+        assertEquals(350L, parse(wx, "微信支付", "你已支付\u00a0¥\u200b3.50")?.amount)
+    }
+
+    @Test
+    fun noRoundingOrTruncatingInvalidMoney() {
+        assertNull(parse(wx, "微信支付", "你已支付￥12,,345.00"))
+        assertNull(parse(wx, "微信支付", "你已支付￥1.00万元"))
+        for (invalid in listOf("￥1,23.00", "￥1.234", "1.239元", "￥999999999999999999999.00", "￥1,000,00.22", "￥0.00", "￥.50元")) {
+            assertNull(invalid, parse(wx, "微信支付", "你已支付$invalid"))
+            assertNull(invalid, Rules.parseYuanToCents(invalid))
+        }
+        assertNull(parse(wx, "微信支付", "支付成功，订单号：12345678，尾号：0012"))
+        assertNull(Rules.parseYuanToCents("1￥2.50"))
+    }
+
+    @Test
+    fun legacyChannelStillHasLabel() {
+        assertEquals("手动补录", Rules.channelLabel["receipt"])
+    }
+
+    @Test
+    fun notificationDoesNotTreatBalanceOrCardDigitsAsCost() {
+        val notice = "您尾号1234卡12月25日18:05消费人民币28.30元，余额1,000.00元"
+        assertEquals(Captured("wechat", 2830L, ""), parse(wx, "微信支付", notice))
+        assertEquals(1820L, parse(wx, "微信支付", "尾号1234卡经微信支付￥18.20，可用余额100元")?.amount)
+        val result = parse(wx, "微信支付", "【某银行】您尾号1234的银行卡于12月26日18:20在星光超市消费人民币38.90元，可用余额1,234.56元。")
+        assertEquals(Captured("wechat", 3890L, "星光超市"), result)
+        assertEquals(2100L, parse(wx, "微信支付", "尾号8888信用卡消费21.00元，可用额度850.00元")?.amount)
+    }
+
+    @Test
+    fun paymentNoticeWithMerchantAndKnownChannel() {
+        val notice = "支付成功\n支付金额：￥19.90\n商户：晨光书店\n支付时间：2026-12-20 09:14:00"
+        assertEquals(Captured("wechat", 1990L, "晨光书店"), parse(wx, "微信支付", notice))
+        assertEquals(1880L, parse(wx, "支付成功", "￥18.80")?.amount)
+        val text = "付款成功\n支付金额：18.80元\n商家名称：北门餐厅\n订单号：655555555555"
+        assertEquals(Captured("wechat", 1880L, "北门餐厅"), parse(wx, "微信支付凭证", text))
+        assertEquals(Captured("alipay", 1234L, "某某咖啡"), parse(ali, "支付宝", "交易成功\n支出 12.34元\n交易对方：某某咖啡"))
+    }
+
+    @Test
+    fun conflictingNotificationAmountsAreRejected() {
+        assertNull(parse(wx, "微信支付", "消费8元，另购9元"))
+        assertNull(parse(wx, "微信支付", "支付成功 +￥8元"))
+        assertNull(parse(ali, "支付成功", "消费8元，消费20元"))
+        assertNull(parse(wx, "微信支付", "已支付10元\n已支付20元"))
+        assertNull(parse(wx, "微信支付", "支付成功，实付10元，另一笔实付20元"))
+        assertNull(parse(wx, "微信支付", "支付成功，实付10元，另一笔退款20元"))
+    }
+
+    @Test
+    fun notPaidYetOrReversed() {
+        for (text in listOf(
+            "交易失败，已支付金额：￥13.50", "支付13元失败", "扣款￥30已撤销", "请完成支付￥19.00",
+            "将于明日自动扣款50元", "自动扣款已取消￥12.00", "消费100元冲正", "待支付10元",
+            "本次消费100元，验证码1234", "信用卡预授权消费99元", "未付款￥100"
+        )) {
+            assertNull(text, parse(wx, "微信支付", text))
+            assertNull(text, parse(wx, "交易提醒", text))
+        }
+    }
+
+    @Test
+    fun incomeAndPromotionAreNotSpending() {
+        for (text in listOf(
+            "对方向您支付￥100.00", "收到一笔转账￥20", "转账给你￥20.00", "收款成功12元", "工资收入￥1200.00",
+            "支付立减12元", "消费满50元减10元", "你有8元红包待领取", "领取￥10优惠券", "支付￥100可享优惠",
+            "本月支出1000元", "交易成功，转入余额￥500"
+        )) {
+            assertNull(text, parse(ali, "支付宝", text))
+            assertNull(text, parse(wx, "交易提醒", text))
+        }
+    }
+
     // ---------- 建议分类 ----------
 
     @Test
@@ -177,7 +296,8 @@ class RulesTest {
         assertEquals("标题非支付类", Rules.diagnose("支付宝卡包", "你有1个红包待领取￥12"))
         assertEquals("命中排除词", Rules.diagnose("微信支付", "退款到账 ￥18.80"))
         assertEquals("无金额", Rules.diagnose("微信支付", "你有一笔支出"))
-        // 注意：diagnose 会把标题拼进正文一起判，所以"无支出关键词"只能用一个不含支出词的支付类标题来触发
+        // “微信支付”服务名不能单独作为支出的证据。
+        assertEquals("无支出关键词", Rules.diagnose("微信支付", "￥18.80"))
         assertEquals("无支出关键词", Rules.diagnose("账单提醒", "￥18.80"))
         assertEquals("应命中", Rules.diagnose("微信支付", "你已支付￥18.80"))
         assertTrue(Rules.titleOk("微信支付"))

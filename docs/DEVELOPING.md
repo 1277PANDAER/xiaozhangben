@@ -25,9 +25,13 @@ export JAVA_HOME=/path/to/jdk-17
 ./gradlew testDebugUnitTest
 ```
 
-覆盖抓取正则（`capture/RulesTest`，20 例）与搜索匹配（`ui/SearchFilterTest`，5 例）。
+v1.13.34 共 89 项测试，覆盖通知识别、文件导入、疑似重复、备份合并、入账回执、主题、周期、账单流程和搜索。
 
-> ⚠️ 若项目路径包含中文，该任务会报 `ClassNotFoundException`（Gradle 把 worker classpath 写进 argfile 时按 GBK 解析）。**把项目复制到纯 ASCII 路径（如 `C:\xzb_build`）再跑**，或用 junction。
+Windows 中文路径下，如果测试类已生成却全部报 `ClassNotFoundException`，先检查 JDK 的 `native.encoding`。使用 JDK 17 且本机编码为 GBK 时，可在 PowerShell 中为本次测试指定与 Java 启动器一致的参数文件编码。工程的默认 UTF-8 设置保持不变。
+
+```powershell
+.\gradlew.bat testDebugUnitTest --console=plain '-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=GBK'
+```
 
 ## 3. 装到真机
 
@@ -80,7 +84,7 @@ python -c "import sqlite3;c=sqlite3.connect('xzb.db');print(c.execute('PRAGMA us
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `testDebugUnitTest` 报 ClassNotFoundException | 路径含中文，复制到 ASCII 路径跑 |
+| `testDebugUnitTest` 报 ClassNotFoundException | 参见第 2 节的编码设置，也可在纯 ASCII 路径复测 |
 | `adb install` 提示 `INSTALL_FAILED_USER_RESTRICTED` | Flyme 等 ROM 限制，改 `push` + `pm install -r -t` |
 | `adb shell input text 中文` 抛异常 | adb 不支持 CJK 输入，验证中文搜索请跑单测或改用 ASCII 备注 |
 | 覆盖安装被拒（签名不一致） | 本机没有原 `debug.keystore`，只能卸载重装（先导出备份） |

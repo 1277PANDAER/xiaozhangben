@@ -2,6 +2,13 @@ package com.catjiang.xiaozhangben.data
 
 import android.app.Application
 import android.content.Context
+import com.catjiang.xiaozhangben.capture.BillCsvResult
+import com.catjiang.xiaozhangben.capture.ReviewItem
+import com.catjiang.xiaozhangben.capture.CaptureService
+import com.catjiang.xiaozhangben.capture.prepareReview
+import com.catjiang.xiaozhangben.capture.suspectIds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -138,7 +145,7 @@ interface AppDao {
     suspend fun insertCats(list: List<Category>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertTxIgnore(list: List<Tx>)
+    suspend fun insertTxIgnore(list: List<Tx>): List<Long>
 
     @Query("SELECT id FROM transactions")
     suspend fun txIds(): List<Long>
@@ -160,8 +167,8 @@ interface AppDao {
     suspend fun deleteTx(t: Tx)
 
     // 软删除：保留行做同步墓碑，界面查询已过滤 deletedAt IS NULL
-    @Query("UPDATE transactions SET deletedAt = :ts, updated = :ts WHERE id = :id")
-    suspend fun softDeleteTx(id: Long, ts: Long)
+    @Query("UPDATE transactions SET deletedAt = :ts, updated = :ts WHERE id = :id AND deletedAt IS NULL")
+    suspend fun softDeleteTx(id: Long, ts: Long): Int
 
     @Query("UPDATE categories SET deletedAt = :ts, updatedAt = :ts WHERE id = :id")
     suspend fun softDeleteCat(id: String, ts: Long)
@@ -205,7 +212,20 @@ interface AppDao {
         return true
     }
 
-    @Query("DELETE FROM signals WHERE seen < :before")
+    /** 兼容旧通知签名。展开版多出单号时，补登记另一个标识，不重复生成候选。 */
+    @Transaction
+    suspend fun acceptNotice(pending: Pending, legacy: Signal, key: String): Boolean {
+        val fresh = putSignalIgnore(legacy) != -1L
+        val newOrder = key == legacy.key || putSignalIgnore(Signal(key, legacy.seen)) != -1L
+        if (!fresh || !newOrder) return false
+        insertPending(pending)
+        return true
+    }
+
+    @Query("SELECT `key` FROM signals WHERE `key` LIKE 'bill:%'")
+    suspend fun billSignals(): List<String>
+
+    @Query("DELETE FROM signals WHERE seen < :before AND `key` NOT LIKE 'bill:%'")
     suspend fun pruneSignals(before: Long)
 }
 
@@ -317,10 +337,35 @@ object Defaults {
 
 val Context.dataStore by preferencesDataStore("xzb_settings")
 
+/** 使用原有的两个偏好键，旧风格和跟随系统在读取时统一回退至浅色。 */
+enum class AppTheme(val style: String, val mode: String) {
+    PUPPY("puppy", "light"), POCKET("pocket", "light"),
+    LIGHT("default", "light"), DARK("default", "dark");
+
+    companion object {
+        fun from(style: String?, mode: String?): AppTheme = when (style) {
+            PUPPY.style -> PUPPY
+            POCKET.style -> POCKET
+            null, LIGHT.style -> if (mode == DARK.mode) DARK else LIGHT
+            else -> LIGHT
+        }
+    }
+}
+
+enum class SaveSound(val key: String, val label: String) {
+    GLASS("glass", "水晶叮"), BELL("bell", "小铜铃"), DROP("drop", "水滴"),
+    WOOD("wood", "木鱼"), OFF("off", "关闭音效");
+
+    companion object {
+        fun from(key: String?) = entries.firstOrNull { it.key == key } ?: GLASS
+    }
+}
+
 class SettingsStore(private val ctx: Context) {
     private val MODE = stringPreferencesKey("theme_mode")
     private val ACCENT = stringPreferencesKey("accent")
     private val ART_MOTION = booleanPreferencesKey("art_motion")
+    private val SAVE_SOUND = stringPreferencesKey("save_sound")
     private val STYLE = stringPreferencesKey("ui_style")
     private val ORIENT = stringPreferencesKey("screen_orientation")
     private val NICK = stringPreferencesKey("profile_nick")
@@ -334,7 +379,7 @@ class SettingsStore(private val ctx: Context) {
 
     val flow: Flow<AppSettings> = ctx.dataStore.data.map {
         AppSettings(
-            mode = it[MODE] ?: "system",
+            theme = AppTheme.from(it[STYLE], it[MODE]),
             accent = it[ACCENT] ?: "blue",
             captureOn = it[CapturePrefs.ON] ?: true,
             captureWx = it[CapturePrefs.WX] ?: true,
@@ -342,7 +387,7 @@ class SettingsStore(private val ctx: Context) {
             lastCap = it[CapturePrefs.LAST] ?: 0L,
             guideSeen = it[CapturePrefs.GUIDE] ?: false,
             artMotion = it[ART_MOTION] ?: true,
-            style = it[STYLE] ?: "default",
+            saveSound = SaveSound.from(it[SAVE_SOUND]),
             orientation = it[ORIENT] ?: "portrait",
             nick = it[NICK] ?: "",
             avatar = it[AVATAR] ?: "",
@@ -354,8 +399,9 @@ class SettingsStore(private val ctx: Context) {
     }
 
     suspend fun setArtMotion(value: Boolean) { ctx.dataStore.edit { it[ART_MOTION] = value } }
-    suspend fun setTheme(style: String, mode: String) {
-        ctx.dataStore.edit { it[STYLE] = style; it[MODE] = mode }
+    suspend fun setSaveSound(value: SaveSound) { ctx.dataStore.edit { it[SAVE_SOUND] = value.key } }
+    suspend fun setTheme(theme: AppTheme) {
+        ctx.dataStore.edit { it[STYLE] = theme.style; it[MODE] = theme.mode }
     }
     suspend fun setAccent(a: String) { ctx.dataStore.edit { it[ACCENT] = a } }
     suspend fun setCaptureOn(v: Boolean) { ctx.dataStore.edit { it[CapturePrefs.ON] = v } }
@@ -427,15 +473,15 @@ fun legacyUidOf(t: BackupTx): String {
 }
 
 data class AppSettings(
-    val mode: String = "system",
+    val theme: AppTheme = AppTheme.LIGHT,
     val accent: String = "blue",
     val captureOn: Boolean = true,
     val captureWx: Boolean = true,
     val captureAli: Boolean = true,
     val lastCap: Long = 0L,
     val guideSeen: Boolean = false,
-    val style: String = "default",
     val artMotion: Boolean = true,
+    val saveSound: SaveSound = SaveSound.GLASS,
     /** 屏幕方向："portrait" 固定竖屏（默认）/ "auto" 跟随系统 */
     val orientation: String = "portrait",
     /** 昵称 / 头像 emoji（「我的」页） */
@@ -476,7 +522,7 @@ data class Backup(val app: String = "小账本", val schema: Int = 1, val export
 sealed interface ExpenseSave {
     data object Ready : ExpenseSave
     data object Writing : ExpenseSave
-    data class Saved(val id: Long) : ExpenseSave
+    data class Saved(val id: Long, val amount: Long, val edited: Boolean, val count: Int = 1) : ExpenseSave
     data object Failed : ExpenseSave
 }
 
@@ -502,6 +548,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 表单唯一写入通道：配置变化时由新界面继续观察，不捕获已销毁的 Activity。
     private val saving = MutableStateFlow<ExpenseSave>(ExpenseSave.Ready)
     val expenseSave = saving.asStateFlow()
+    internal val receipts = SaveReceipts()
+    internal val deleteFeedback = DeleteFeedback()
+    private val pendingWrites = MutableStateFlow(0)
+    internal val pendingWriteCount = pendingWrites.asStateFlow()
 
     fun acknowledgeSave() {
         if (saving.value != ExpenseSave.Writing) saving.value = ExpenseSave.Ready
@@ -510,7 +560,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveExpense(id: Long?, catId: String, amount: Long, note: String, at: Long) {
         if (!saving.compareAndSet(ExpenseSave.Ready, ExpenseSave.Writing)) return
         viewModelScope.launch {
-            saving.value = try {
+            val result = try {
                 require(amount > 0 && catId.isNotBlank())
                 val now = System.currentTimeMillis()
                 val saved = if (id == null) {
@@ -519,17 +569,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     check(dao.editExpense(id, catId, amount, note, at, now) == 1)
                     id
                 }
-                ExpenseSave.Saved(saved)
+                ExpenseSave.Saved(saved, amount, id != null)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (error: Exception) {
                 ExpenseSave.Failed
             }
+            saving.value = result
+            if (result is ExpenseSave.Saved) receipts.enqueue(result, fromForm = true)
         }
     }
 
     fun deleteTx(t: Tx) {
-        viewModelScope.launch { dao.softDeleteTx(t.id, System.currentTimeMillis()) }
+        viewModelScope.launch {
+            try {
+                deleteFeedback.delete { dao.softDeleteTx(t.id, System.currentTimeMillis()) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("DeleteFeedback", "账单删除失败", error)
+                android.widget.Toast.makeText(getApplication(), "删除失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun addCat(name: String, icon: String, kind: Int = 0) {
@@ -554,11 +615,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setArtMotion(value: Boolean) { viewModelScope.launch { store.setArtMotion(value) } }
-    fun setTheme(style: String, mode: String) { viewModelScope.launch { store.setTheme(style, mode) } }
+    fun setSaveSound(value: SaveSound) { viewModelScope.launch { store.setSaveSound(value) } }
+    fun setTheme(theme: AppTheme) { viewModelScope.launch { store.setTheme(theme) } }
     fun setAccent(a: String) { viewModelScope.launch { store.setAccent(a) } }
-    fun setCaptureOn(v: Boolean) { viewModelScope.launch { store.setCaptureOn(v) } }
-    fun setCaptureWx(v: Boolean) { viewModelScope.launch { store.setCaptureWx(v) } }
-    fun setCaptureAli(v: Boolean) { viewModelScope.launch { store.setCaptureAli(v) } }
+    // 等偏好写入后再决定是否启动，避免开关已关闭却继续读取或拉起常驻服务。
+    private fun updateCapture(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            change()
+            val ctx = getApplication<Application>()
+            val (on, wx, ali) = CapturePrefs.read(ctx)
+            if (on && (wx || ali) && CaptureService.listenerEnabled(ctx)) {
+                CaptureService.ensureRunning(ctx)
+                CaptureService.sweepNow()
+            } else CaptureService.stopNow(ctx)
+        }
+    }
+
+    fun setCaptureOn(v: Boolean) = updateCapture { store.setCaptureOn(v) }
+    fun setCaptureWx(v: Boolean) = updateCapture { store.setCaptureWx(v) }
+    fun setCaptureAli(v: Boolean) = updateCapture { store.setCaptureAli(v) }
     fun setGuideSeen(v: Boolean) { viewModelScope.launch { store.setGuideSeen(v) } }
     fun setOrientation(v: String) { viewModelScope.launch { store.setOrientation(v) } }
     fun setNick(v: String) { viewModelScope.launch { store.setNick(v) } }
@@ -576,31 +651,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { dao.insertPending(p) }
     }
 
-    fun confirmPending(p: Pending, catId: String, amount: Long, note: String) {
+    suspend fun previewBills(source: BillCsvResult) = withContext(Dispatchers.Default) {
+        prepareReview(source, dao.catFlow().first(), dao.pendingFlow().first(), dao.txFlow().first(),
+            dao.billSignals().toSet(), System.currentTimeMillis())
+    }
+
+    suspend fun enqueueBills(selected: List<ReviewItem>): Int = db.withTransaction {
+        val now = System.currentTimeMillis()
+        selected.count { item ->
+            dao.acceptCaptured(item.pending.copy(created = now), Signal(item.key, now))
+        }
+    }
+
+    // 事务内只统计实际插入的账单，提交后再发回执。重复点击、跳过和回滚都不会误报成功。
+    private fun postPendings(write: suspend InsertedBills.() -> Unit) {
         viewModelScope.launch {
-            val cat = cats.value.firstOrNull { it.id == catId }
-            val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
-            // 事务 + 幂等：先确认这条待处理记录仍存在，再「插入正式账单 + 删除待确认」，
-            // 中途崩溃或连点两下都不会重复入账
-            db.withTransaction {
-                if (dao.pendingById(p.id) == null) return@withTransaction
-                dao.insertTx(Tx(catId = cat?.id ?: fallback.id, amount = amount, note = note, at = p.at, created = System.currentTimeMillis(), src = 1))
-                dao.deletePending(p)
+            pendingWrites.value++
+            val inserted = InsertedBills()
+            try {
+                db.withTransaction { inserted.write() }
+                inserted.result()?.let { receipts.enqueue(it) }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(getApplication(), "入账失败，请返回待确认列表重试", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                pendingWrites.value--
             }
         }
     }
 
-    fun confirmAllPendings() {
-        viewModelScope.launch {
-            val fallback = cats.value.firstOrNull { it.locked } ?: Defaults.categories.last()
-            db.withTransaction {
-                val list = dao.pendingFlow().first()
-                list.forEach { p ->
-                    if (dao.pendingById(p.id) == null) return@forEach
-                    val catOk = cats.value.any { it.id == p.catId }
-                    dao.insertTx(Tx(catId = if (catOk) p.catId else fallback.id, amount = p.amount, note = p.merchant, at = p.at, created = System.currentTimeMillis(), src = 1))
-                    dao.deletePending(p)
-                }
+    fun confirmPending(p: Pending, catId: String, amount: Long, note: String, at: Long = p.at) {
+        if (amount <= 0L || at <= 0L) return
+        postPendings {
+            if (dao.pendingById(p.id) != p) return@postPendings
+            val expenses = dao.catFlow().first().filter { it.kind == 0 }
+            val category = expenses.firstOrNull { it.id == catId } ?: expenses.firstOrNull { it.locked } ?: Defaults.categories.last()
+            val id = dao.insertTx(Tx(catId = category.id, amount = amount, note = note, at = at, created = System.currentTimeMillis(), src = 1))
+            dao.deletePending(p)
+            add(id, amount)
+        }
+    }
+
+    fun confirmAllPendings(list: List<Pending>) {
+        postPendings {
+            val current = dao.pendingFlow().first()
+            val risky = suspectIds(current, dao.txFlow().first())
+            val snapshot = current.associateBy { it.id }
+            val expenseCats = dao.catFlow().first().filter { it.kind == 0 }
+            val fallback = expenseCats.firstOrNull { it.locked } ?: Defaults.categories.last()
+            list.distinctBy { it.id }.forEach { p ->
+                if (snapshot[p.id] != p || p.id in risky || p.amount <= 0L || p.at <= 0L) return@forEach
+                val catOk = expenseCats.any { it.id == p.catId }
+                val id = dao.insertTx(Tx(catId = if (catOk) p.catId else fallback.id, amount = p.amount, note = p.merchant, at = p.at, created = System.currentTimeMillis(), src = 1))
+                dao.deletePending(p)
+                add(id, p.amount)
             }
         }
     }
@@ -627,17 +732,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun importJson(text: String): Pair<Int, Int> {
         val b = json.decodeFromString(Backup.serializer(), text)
-        val existingCats = cats.value.map { it.id }.toSet()
-        val newCats = b.categories.filter { it.id !in existingCats }
-            .map { Category(it.id, it.name, it.icon, it.locked, it.sort) }
-
-        // 按 uid 判重（不再用本机自增 id）：换机导入、重复导入都不会丢单或重复
-        val (newTx, skipped) = mergeBackup(dao.txUids().toSet(), b.transactions)
-
-        db.withTransaction {
+        val saved = db.withTransaction {
+            val existingCats = dao.catFlow().first().map { it.id }.toSet()
+            val newCats = b.categories.filter { it.id !in existingCats }
+                .map { Category(it.id, it.name, it.icon, it.locked, it.sort) }
             if (newCats.isNotEmpty()) dao.insertCats(newCats)
-            if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx)
+            val (newTx, _) = mergeBackup(dao.txUids().toSet(), b.transactions)
+            val inserted = InsertedBills()
+            if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx).forEachIndexed { index, id ->
+                inserted.add(id, newTx[index].amount)
+            }
+            inserted.result()
         }
-        return Pair(newTx.size, skipped)
+        if (saved != null) receipts.enqueue(saved)
+        val added = saved?.count ?: 0
+        return added to (b.transactions.size - added)
     }
 }

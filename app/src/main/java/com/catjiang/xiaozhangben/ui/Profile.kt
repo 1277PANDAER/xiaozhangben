@@ -1,6 +1,7 @@
 package com.catjiang.xiaozhangben.ui
 
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,21 +19,26 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,12 +49,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -57,8 +65,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.catjiang.xiaozhangben.BuildConfig
 import com.catjiang.xiaozhangben.capture.CaptureService
 import com.catjiang.xiaozhangben.data.AppViewModel
+import com.catjiang.xiaozhangben.data.SaveSound
 import com.catjiang.xiaozhangben.data.emo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -745,11 +756,14 @@ fun ProfileDrawer(
     vm: AppViewModel,
     onDismiss: () -> Unit,
     onOpenCats: () -> Unit,
-    onOpenTheme: () -> Unit
+    onOpenPending: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onPreviewSound: (SaveSound) -> Unit
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val txs by vm.txs.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val expenseTxs = remember(txs) { txs.filter { it.type == 0 } }
     val totalExpense = remember(expenseTxs) { expenseTxs.sumOf { it.amount } }
     val count = expenseTxs.size
@@ -764,11 +778,33 @@ fun ProfileDrawer(
     val walletBalance = if (walletSet) settings.walletBase - spentAfterSet else 0L
     var drawerBalEdit by remember { mutableStateOf(false) }
     var drawerBalInput by remember { mutableStateOf("") }
+    var drawerProfileEdit by remember { mutableStateOf(false) }
+    var soundDraft by rememberSaveable { mutableStateOf<SaveSound?>(null) }
+    var drawerNick by remember { mutableStateOf("") }
+    var drawerAvatar by remember { mutableStateOf("") }
     val avatarFile = remember(settings.avatarPath) {
         settings.avatarPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.exists() }
     }
     val avatarBitmap = remember(avatarFile?.path, avatarFile?.lastModified()) {
         avatarFile?.let { decodeAvatar(it, 256) }
+    }
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val f = java.io.File(ctx.filesDir, "avatar.jpg")
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            f.outputStream().use { out -> input.copyTo(out) }
+                        }
+                    }
+                    vm.setAvatarPath(f.absolutePath)
+                    Toast.makeText(ctx, "头像已更新", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "读取图片失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
     androidx.activity.compose.BackHandler(enabled = true) { onDismiss() }
     var entered by remember { mutableStateOf(false) }
@@ -804,60 +840,181 @@ fun ProfileDrawer(
                 Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                     .padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 28.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    UserAvatar(
-                        emoji = settings.avatar.ifBlank { "猫" },
-                        path = settings.avatarPath,
-                        size = 48.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            settings.nick.ifBlank { "账本主人" },
-                            fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                val heroShape = RoundedCornerShape(22.dp)
+                val heroAccent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier.fillMaxWidth()
+                        .shadow(
+                            elevation = 12.dp,
+                            shape = heroShape,
+                            clip = false,
+                            ambientColor = heroAccent.copy(alpha = 0.24f),
+                            spotColor = Color(0xFF17345A).copy(alpha = 0.14f)
                         )
+                        .clip(heroShape)
+                        .background(
+                            Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.White.copy(alpha = 0.86f),
+                                    0.42f to heroAccent.copy(alpha = 0.19f),
+                                    0.76f to heroAccent.copy(alpha = 0.11f),
+                                    1.00f to Color.White.copy(alpha = 0.58f)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            )
+                        )
+                        .border(
+                            width = 0.8.dp,
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.White.copy(alpha = 0.92f),
+                                    0.42f to Color.White.copy(alpha = 0.36f),
+                                    0.72f to heroAccent.copy(alpha = 0.10f),
+                                    1.00f to Color.White.copy(alpha = 0.56f)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            ),
+                            shape = heroShape
+                        )
+                ) {
+                    // 保留右侧磨砂头像和左缘渐隐，头像按钮仍显示原图。
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .fillMaxWidth(0.72f)
+                                .graphicsLayer { alpha = 0.38f }
+                                .blur(14.dp)
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.38f to Color.Black.copy(alpha = 0.55f),
+                                            1.00f to Color.Black
+                                        ),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                        )
+                        Box(
+                            Modifier.matchParentSize().background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.30f),
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.White.copy(alpha = 0.22f)
+                                    )
+                                )
+                            )
+                        )
+                    } else {
                         Text(
-                            if (streak > 0) "连续 " + streak + " 天" else "今天未记账",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            settings.avatar.ifBlank { emo(0x1F431) },
+                            fontSize = 112.sp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 4.dp)
+                                .graphicsLayer { alpha = 0.14f; rotationZ = -8f }
+                        )
+                    }
+                    // ColorOS 式浅色玻璃光影：左上柔和高光 + 右下暖色反光。
+                    Box(
+                        Modifier.matchParentSize().background(
+                            Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.White.copy(alpha = 0.60f),
+                                    0.38f to Color.White.copy(alpha = 0.16f),
+                                    1.00f to Color.Transparent
+                                ),
+                                center = Offset(0f, 0f),
+                                radius = 520f
+                            )
+                        )
+                    )
+                    Box(
+                        Modifier.matchParentSize().background(
+                            Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Transparent,
+                                    0.64f to Color.Transparent,
+                                    0.86f to Color(0xFFFFE3B8).copy(alpha = 0.22f),
+                                    1.00f to Color.White.copy(alpha = 0.30f)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            )
+                        )
+                    )
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.clip(CircleShape).clickable {
+                                drawerNick = settings.nick
+                                drawerAvatar = settings.avatar.ifBlank { emo(0x1F431) }
+                                drawerProfileEdit = true
+                            }) {
+                                UserAvatar(
+                                    emoji = settings.avatar.ifBlank { "猫" },
+                                    path = settings.avatarPath,
+                                    size = 48.dp
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    settings.nick.ifBlank { "账本主人" },
+                                    fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    if (streak > 0) "连续 " + streak + " 天" else "今天未记账",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("余额", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = "修改余额",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    drawerBalInput = if (walletSet) balanceInput(walletBalance) else ""
+                                    drawerBalEdit = true
+                                }
+                                .padding(horizontal = 2.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                if (walletSet) money(walletBalance) else "未设置",
+                                fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                color = if (!walletSet) MaterialTheme.colorScheme.primary
+                                else if (walletBalance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "总记录支出 " + money(totalExpense),
+                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("余额", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "修改余额",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.size(10.dp)
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            drawerBalInput = if (walletSet) balanceInput(walletBalance) else ""
-                            drawerBalEdit = true
-                        }
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        if (walletSet) money(walletBalance) else "未设置",
-                        fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
-                        color = if (!walletSet) MaterialTheme.colorScheme.primary
-                        else if (walletBalance >= 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                        maxLines = 1
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "总记录支出 " + money(totalExpense),
-                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DrawerStat("笔数", count.toString(), Modifier.weight(1f))
                     DrawerStat("天数", dayCount.toString(), Modifier.weight(1f))
@@ -868,13 +1025,16 @@ fun ProfileDrawer(
                 Spacer(Modifier.height(6.dp))
                 DrawerAction("分类管理", onClick = onOpenCats)
                 DrawerAction("外观主题", showArt = true, onClick = onOpenTheme)
+                DrawerAction("记账音效", value = settings.saveSound.label) { soundDraft = settings.saveSound }
                 DrawerAction(
                     if (settings.orientation == "auto") "屏幕方向：跟随" else "屏幕方向：竖屏",
                     onClick = { vm.setOrientation(if (settings.orientation == "auto") "portrait" else "auto") }
                 )
                 Spacer(Modifier.height(12.dp))
-                Text("自动抓取", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("自动记账", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
+                val pendingItems by vm.pendings.collectAsStateWithLifecycle()
+                DrawerAction("待确认与补录", value = if (pendingItems.isEmpty()) null else "${pendingItems.size} 笔", onClick = onOpenPending)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
@@ -884,22 +1044,34 @@ fun ProfileDrawer(
                     Column(Modifier.weight(1f)) {
                         Text("读取支付通知", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            if (settings.captureOn) "已开启" else "已关闭",
+                            captureStatus(settings),
                             fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = settings.captureOn,
-                        onCheckedChange = {
-                            vm.setCaptureOn(it)
-                            if (it) CaptureService.ensureRunning(ctx) else CaptureService.stopNow(ctx)
-                        }
+                        onCheckedChange = vm::setCaptureOn
                     )
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("小账本 v" + BuildConfig.VERSION_NAME, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    soundDraft?.let { selected ->
+        SaveSoundDialog(
+            selected = selected,
+            onSelect = { sound ->
+                soundDraft = sound
+                onPreviewSound(sound)
+            },
+            onSave = {
+                vm.setSaveSound(selected)
+                soundDraft = null
+            },
+            onDismiss = { soundDraft = null }
+        )
     }
 
     if (drawerBalEdit) {
@@ -950,22 +1122,152 @@ fun ProfileDrawer(
             }
         )
     }
-}
 
-@Composable
-private fun DrawerStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 9.dp)
-    ) {
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (drawerProfileEdit) {
+        AlertDialog(
+            onDismissRequest = { drawerProfileEdit = false },
+            title = { Text("编辑资料") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = drawerNick,
+                        onValueChange = { drawerNick = it.take(12) },
+                        label = { Text("昵称") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("头像", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) { Text("从相册选择", fontSize = 12.sp) }
+                        if (settings.avatarPath.isNotBlank()) {
+                            TextButton(onClick = { vm.setAvatarPath("") }) { Text("用表情", fontSize = 12.sp) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    avatarChoices.distinct().chunked(8).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { e ->
+                                val on = e == drawerAvatar
+                                Box(
+                                    Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                                        .border(
+                                            if (on) 2.dp else 0.dp,
+                                            if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { drawerAvatar = e },
+                                    contentAlignment = Alignment.Center
+                                ) { Text(e, fontSize = 18.sp) }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.setNick(drawerNick.trim())
+                    vm.setAvatar(drawerAvatar)
+                    drawerProfileEdit = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { drawerProfileEdit = false }) { Text("取消") } }
+        )
     }
 }
 
 @Composable
-private fun DrawerAction(label: String, showArt: Boolean = false, onClick: () -> Unit) {
+private fun SaveSoundDialog(
+    selected: SaveSound,
+    onSelect: (SaveSound) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("记账音效", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("点选试听，保存后生效。删除账单使用短促的嗖声，选关闭也会关闭删除音效。提示音跟随媒体音量，投屏或连接耳机时可能从其他设备播放。",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                SaveSound.entries.forEach { sound ->
+                    val active = sound == selected
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .clip(shape)
+                            .background(if (active) colors.primaryContainer else colors.surfaceVariant)
+                            .border(1.dp, if (active) colors.primary else Color.Transparent, shape)
+                            .selectable(selected = active, role = Role.RadioButton, onClick = {
+                                onSelect(sound)
+                                if (sound != SaveSound.OFF && audio?.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                                    Toast.makeText(context, "媒体已静音，请调高媒体音量再试听", Toast.LENGTH_SHORT).show()
+                                }
+                            })
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RadioButton(selected = active, onClick = null)
+                        Text(
+                            sound.label, modifier = Modifier.weight(1f), color = colors.onSurface,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        if (sound != SaveSound.OFF) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null,
+                                tint = if (active) colors.primary else colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onSave) { Text("保存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
+}
+
+@Composable
+private fun DrawerStat(label: String, value: String, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    val card = modifier
+        .shadow(
+            elevation = 4.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = colors.primary.copy(alpha = 0.10f),
+            spotColor = Color(0xFF17345A).copy(alpha = 0.06f)
+        )
+        .clip(shape)
+        .background(colors.surface)
+        .border(
+            width = 0.7.dp,
+            brush = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.18f))
+            ),
+            shape = shape
+        )
+    Column(card.padding(horizontal = 8.dp, vertical = 9.dp)) {
+        Text(label, fontSize = 10.sp, color = colors.onSurfaceVariant)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DrawerAction(label: String, showArt: Boolean = false, value: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
@@ -973,7 +1275,12 @@ private fun DrawerAction(label: String, showArt: Boolean = false, onClick: () ->
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        if (showArt) LedgerArt(LocalSkin.current.style, Modifier.width(66.dp).height(34.dp))
+        if (showArt) LedgerArt(LocalSkin.current.style, Modifier.width(74.dp).height(46.dp), Scene.PROFILE)
+        if (value != null) {
+            Text(value, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+            Spacer(Modifier.width(8.dp))
+        }
         Text("›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

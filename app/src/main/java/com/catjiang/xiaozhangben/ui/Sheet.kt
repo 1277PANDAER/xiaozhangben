@@ -77,9 +77,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -127,9 +130,10 @@ fun AddEditSheet(
     fabOrigin: Offset? = null,
     rootSize: IntSize? = null,
     initialDay: Long? = null,
-    onSaved: (Long) -> Unit = {}
+    onSaved: (ExpenseSave.Saved) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colors = MaterialTheme.colorScheme
     val openedAt = rememberSaveable { System.currentTimeMillis() }
     val initialAmount = editing?.let { inputFromCents(it.amount) }.orEmpty()
     var amountInput by rememberSaveable { mutableStateOf(initialAmount) }
@@ -222,7 +226,8 @@ fun AddEditSheet(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                LedgerArt(LocalSkin.current.style, Modifier.width(88.dp).height(38.dp))
+                LedgerArt(LocalSkin.current.style, Modifier.width(94.dp).height(44.dp),
+                    if (editing == null) Scene.WRITE else Scene.EDIT, trigger = catId)
                 Box(
                     Modifier.size(44.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -259,7 +264,8 @@ fun AddEditSheet(
                     decorationBox = { inner ->
                         Box {
                             if (amountInput.isEmpty()) {
-                                Text("0", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.outline)
+                                Text("0", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                                    color = colors.outline)
                             }
                             inner()
                         }
@@ -292,21 +298,17 @@ fun AddEditSheet(
                             animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
                             label = "catScale"
                         )
+                        val tileShape = RoundedCornerShape(16.dp)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    androidx.compose.ui.graphics.lerp(
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                        bgShift
-                                    )
-                                )
+                                .clip(tileShape)
+                                .background(lerp(colors.surfaceVariant.copy(alpha = 0.85f), colors.primary.copy(alpha = 0.14f), bgShift))
+                                .semantics { selected = on }
                                 .border(
                                     width = 1.dp + bgShift.dp,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = bgShift.coerceIn(0f, 1f)),
-                                    shape = RoundedCornerShape(16.dp)
+                                    color = colors.primary.copy(alpha = bgShift.coerceIn(0f, 1f)),
+                                    shape = tileShape
                                 )
                                 .clickable(enabled = !saving) { catId = c.id }
                                 .padding(vertical = 10.dp),
@@ -320,11 +322,7 @@ fun AddEditSheet(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 c.name, fontSize = 12.sp,
-                                color = androidx.compose.ui.graphics.lerp(
-                                    MaterialTheme.colorScheme.onSurface,
-                                    MaterialTheme.colorScheme.primary,
-                                    bgShift.coerceIn(0f, 1f)
-                                ),
+                                color = lerp(colors.onSurface, colors.primary, bgShift),
                                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -373,8 +371,9 @@ fun AddEditSheet(
         }
         // —— 固定底栏：保存按钮不参与滚动，键盘弹出时整体被 imePadding 顶上来 ——
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp)) {
+            val saveEnabled = !saving && !closing && !invalid
             Button(
-                enabled = !saving && !closing && !invalid,
+                enabled = saveEnabled,
                 onClick = {
                     if (closing || saving) return@Button
                     if (amount == null || amount <= 0) {
@@ -401,9 +400,7 @@ fun AddEditSheet(
         if (closing) {
             kotlinx.coroutines.delay(230)
             (outcome as? ExpenseSave.Saved)?.let {
-                Toast.makeText(ctx, if (editing != null) "已保存修改" else "已记一笔 " + money(amount ?: 0L),
-                    Toast.LENGTH_SHORT).show()
-                onSaved(it.id)
+                onSaved(it)
                 vm.acknowledgeSave()
             }
             onDismiss()
@@ -415,7 +412,7 @@ fun AddEditSheet(
         FloatingAddDialog(fabOrigin, rootSize, closing, onRequestClose = ::requestClose) { shape ->
             Surface(
                 shape = shape,
-                color = MaterialTheme.colorScheme.surface,
+                color = colors.surface,
                 shadowElevation = 22.dp,
                 modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = bodyAlpha }
             ) {

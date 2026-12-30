@@ -9,25 +9,28 @@ enum class PeriodUnit(val label: String, val step: ChronoUnit) {
     DAY("日", ChronoUnit.DAYS), MONTH("月", ChronoUnit.MONTHS), YEAR("年", ChronoUnit.YEARS)
 }
 
-internal data class ExpensePeriod(val unit: PeriodUnit, val back: Int, val label: String, val window: LongRange)
+/** shift：0=当前周期（上限），负数=更早/历史周期；不允许正数（未来）。 */
+internal data class ExpensePeriod(val unit: PeriodUnit, val shift: Int, val label: String, val window: LongRange)
 
 /** 先对齐月初/年初再翻期，按本地日历取下一期零点，不能假设每天都是 24 小时。 */
-internal fun expensePeriod(now: Long, unit: PeriodUnit, back: Int, zone: ZoneId = ZoneId.systemDefault()): ExpensePeriod {
+internal fun expensePeriod(now: Long, unit: PeriodUnit, shift: Int, zone: ZoneId = ZoneId.systemDefault()): ExpensePeriod {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val boundedShift = shift.coerceAtMost(0)
     val base = when (unit) {
         PeriodUnit.DAY -> today
         PeriodUnit.MONTH -> today.withDayOfMonth(1)
         PeriodUnit.YEAR -> today.withDayOfYear(1)
     }
-    val offset = back.coerceAtLeast(0)
-    val start = base.minus(offset.toLong(), unit.step)
-    val until = minOf(start.plus(1, unit.step), today.plusDays(1))
+    val start = base.plus(boundedShift.toLong(), unit.step)
+    val naturalEnd = start.plus(1, unit.step)
+    // 当前周期只展示到今天结束；历史周期保留完整日历范围。
+    val until = if (boundedShift == 0) minOf(naturalEnd, today.plusDays(1)) else naturalEnd
     val label = when (unit) {
         PeriodUnit.DAY -> "${start.year}年${start.monthValue}月${start.dayOfMonth}日"
         PeriodUnit.MONTH -> "${start.year}年${start.monthValue}月"
         PeriodUnit.YEAR -> "${start.year}年"
     }
-    return ExpensePeriod(unit, offset, label, start.atStartOfDay(zone).toInstant().toEpochMilli() until
+    return ExpensePeriod(unit, boundedShift, label, start.atStartOfDay(zone).toInstant().toEpochMilli() until
         until.atStartOfDay(zone).toInstant().toEpochMilli())
 }
 

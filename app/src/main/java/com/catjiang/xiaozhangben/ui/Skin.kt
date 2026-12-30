@@ -23,19 +23,20 @@ import androidx.compose.ui.unit.dp
 /** 默认风格支持浅色和深色；插画风格使用独立的配色与图形 */
 enum class UiStyle(val key: String, val label: String) {
     DEFAULT("default", "默认"),
-    FLAT("flat", "扁平插画"),
-    FRESH("fresh", "清新"),
-    RETRO("retro", "复古"),
     PUPPY("puppy", "线条小狗"),
     POCKET("pocket", "哆啦A梦");
 
     companion object {
         fun of(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: DEFAULT
     }
+
+    val illustrated: Boolean get() = this == PUPPY || this == POCKET
+
+    val animatedLayers: Boolean get() = this == PUPPY
 }
 
 /** 图标外框：不同皮肤下底部导航/按钮图标的外形不同 */
-enum class IconBadge { NONE, SQUARE, CIRCLE, RING }
+enum class IconBadge { NONE, CIRCLE, RING }
 
 data class Skin(
     val style: UiStyle,
@@ -65,7 +66,7 @@ val LocalSkin = staticCompositionLocalOf {
     )
 }
 
-/** 按当前皮肤画卡片：扁平=描边+硬阴影，清新=大圆角轻阴影，复古=细描边方角 */
+/** 统一使用当前主题的卡片形状、边框和阴影。 */
 @Composable
 fun SkinCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val skin = LocalSkin.current
@@ -86,13 +87,6 @@ fun BadgedIcon(on: Boolean, modifier: Modifier = Modifier, icon: @Composable (Co
     val tint = if (on) s.primary else s.onSurfaceVariant
     when (skin.iconBadge) {
         IconBadge.NONE -> Box(modifier) { icon(tint) }
-        IconBadge.SQUARE -> Box(
-            modifier.size(28.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (on) s.primary else Color.Transparent)
-                .border(1.6.dp, if (on) s.primary else s.onSurfaceVariant, RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center
-        ) { icon(if (on) Color.White else tint) }
         IconBadge.CIRCLE -> Box(
             modifier.size(30.dp).clip(CircleShape)
                 .background(if (on) s.primary.copy(alpha = 0.14f) else Color.Transparent),

@@ -11,30 +11,31 @@ class ExpensePeriodTest {
     private fun day(date: String) = LocalDate.parse(date).atStartOfDay(zone).toInstant().toEpochMilli()
 
     @Test fun yesterdayAcrossNewYear() {
-        val p = expensePeriod(day("2026-01-01"), PeriodUnit.DAY, 1, zone)
+        val p = expensePeriod(day("2026-01-01"), PeriodUnit.DAY, -1, zone)
         assertEquals("2025年12月31日", p.label)
         assertEquals(day("2025-12-31") until day("2026-01-01"), p.window)
     }
 
     @Test fun monthEndAndLeapDay() {
         val now = day("2024-03-31")
-        assertEquals(day("2024-02-01") until day("2024-03-01"), expensePeriod(now, PeriodUnit.MONTH, 1, zone).window)
-        assertEquals("2023年12月", expensePeriod(now, PeriodUnit.MONTH, 3, zone).label)
+        assertEquals(day("2024-02-01") until day("2024-03-01"), expensePeriod(now, PeriodUnit.MONTH, -1, zone).window)
+        assertEquals("2023年12月", expensePeriod(now, PeriodUnit.MONTH, -3, zone).label)
     }
 
-    @Test fun lastYearAndFutureBoundary() {
+    @Test fun lastYearAndNoFuturePeriod() {
         val now = day("2025-01-02")
-        assertEquals(day("2024-01-01") until day("2025-01-01"), expensePeriod(now, PeriodUnit.YEAR, 1, zone).window)
+        assertEquals(day("2024-01-01") until day("2025-01-01"), expensePeriod(now, PeriodUnit.YEAR, -1, zone).window)
         for (unit in PeriodUnit.entries) {
             val current = expensePeriod(now, unit, 0, zone)
-            assertEquals(current, expensePeriod(now, unit, -1, zone))
             assertEquals(day("2025-01-03") - 1, current.window.last)
+            assertEquals(current, expensePeriod(now, unit, 1, zone))
         }
+        assertEquals("2025年12月", expensePeriod(day("2025-12-15"), PeriodUnit.MONTH, 1, zone).label)
     }
 
     @Test fun daylightSavingIsCalendarBased() {
         val ny = ZoneId.of("America/New_York")
-        val p = expensePeriod(day("2026-03-10"), PeriodUnit.DAY, 1, ny)
+        val p = expensePeriod(day("2026-03-10"), PeriodUnit.DAY, -1, ny)
         assertEquals(23 * 3600000L, p.window.last + 1 - p.window.first)
     }
 
@@ -59,9 +60,11 @@ class ExpensePeriodTest {
     }
 
     @Test fun swipeDirectionAlwaysMatchesFinger() {
-        assertEquals(4, periodBackAfterSwipe(3, -1f))
-        assertEquals(2, periodBackAfterSwipe(3, 1f))
-        assertEquals(0, periodBackAfterSwipe(0, 1f))
+        // 从左往右扫（delta>0）查看更晚/当前周期，最多停在 0；从右往左扫回看更早历史。
+        assertEquals(0, periodShiftAfterSwipe(0, -1f))
+        assertEquals(-1, periodShiftAfterSwipe(0, 1f))
+        assertEquals(0, periodShiftAfterSwipe(-1, -1f))
+        assertEquals(-2, periodShiftAfterSwipe(-1, 1f))
     }
 
     @Test fun ringSplitsCrowdedSide() {

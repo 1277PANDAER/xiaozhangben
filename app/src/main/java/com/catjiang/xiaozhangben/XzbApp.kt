@@ -2,14 +2,9 @@ package com.catjiang.xiaozhangben
 
 import android.app.Application
 import android.util.Log
-import androidx.datastore.preferences.core.emptyPreferences
 import com.catjiang.xiaozhangben.capture.CaptureService
 import com.catjiang.xiaozhangben.data.CapturePrefs
-import com.catjiang.xiaozhangben.data.dataStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.text.SimpleDateFormat
@@ -34,10 +29,8 @@ class XzbApp : Application() {
         }
         Thread {
             try {
-                val on = runBlocking(Dispatchers.IO) {
-                    dataStore.data.catch { emit(emptyPreferences()) }.map { it[CapturePrefs.ON] ?: true }.first()
-                }
-                if (on && CaptureService.listenerEnabled(this)) CaptureService.ensureRunning(this)
+                val (on, wx, ali) = runBlocking(Dispatchers.IO) { CapturePrefs.read(this@XzbApp) }
+                if (on && (wx || ali) && CaptureService.listenerEnabled(this)) CaptureService.ensureRunning(this)
             } catch (_: Exception) {
             }
         }.start()

@@ -1,81 +1,71 @@
-# 架构说明
+# 小账本架构
 
-## 分层
+## 状态与数据流
 
-```
-┌──────────────────────────── UI (Compose) ────────────────────────────┐
-│ Home / Sheet / Settings / Pending / ThemePicker / Calendar / Skin    │
-└───────────────▲──────────────────────────────────────▲───────────────┘
-                │ StateFlow<AppSettings> / Flow<List<Tx>>             │
-┌───────────────┴──────────── AppViewModel ────────────┴───────────────┐
-│ 设置读写（DataStore）、账单 CRUD、统计聚合、导入导出、抓取开关         │
-└───────────────▲──────────────────────────────────────▲───────────────┘
-                │                                     │
-┌───────────────┴────── Room (SQLite) ────────────────┴───────────────┐
-│ Tx / Category / Pending / Signal                                     │
-└───────────────▲──────────────────────────────────────────────────────┘
-                │ insert（确认后）
-┌───────────────┴──── CaptureService（通知监听前台服务）───────────────┐
-│ onNotificationPosted → Rules.parse() → 去重 → 入 pendings             │
-└──────────────────────────────────────────────────────────────────────┘
+`MainActivity` 在 Compose 根层通过 `viewModel()` 取得当前 Activity 的 `AppViewModel`。`AppRoot` 管理页面、抽屉和弹层，界面按生命周期订阅设置、正式账单、分类和待确认列表。`XzbApp` 负责初始化崩溃记录和按设置恢复通知监听。服务与界面通过同一个 `AppDb` 和 DataStore 共享数据。
+
+```text
+支付通知 → CaptureService → PaymentNotice / Rules → signals + pendings
+导入账单 → PendingActions → 预览及勾选 → signals + pendings
+
+待确认 → PendingScreen → 用户确认 → transactions
+首页或待确认页「记一笔」 → AddEditSheet → saveExpense → transactions
+JSON 备份 → importJson → mergeBackup → transactions
 ```
 
-状态集中在 `AppViewModel`（`XzbApp` 持有单例），UI 只读 `StateFlow` / `Flow`，不做跨屏全局变量。
+- `data/Data.kt` 定义实体、DAO、数据库迁移、`SettingsStore` 和 `AppViewModel`。`txs`、`cats`、`pendings` 来自 Room，`settings` 来自 `xzb_settings`。新建界面读到的是当前状态，不能依靠列表长度变化判断用户刚保存了一笔。
+- `MainActivity` 采用 `singleTop`。首次启动和 `onNewIntent` 共用路由。点击通知后通过 `page=pending` 打开待确认页，消费后移除参数。表单打开、待确认记录正在写入或回执展示期间，先延后跳转。
+- `ui/Home.kt` 和统计页使用正式账单。`ExpensePeriod.kt` 统一周期与趋势计算，`ExpenseQuery.kt` 负责筛选和排序，`ExpenseCharts.kt` 绘制分类图表。首页支持跨周期搜索和从热力图跳转、补记。
 
-## 数据模型（Room v6）
+## 数据模型与兼容性
 
-| 表 | 关键字段 | 说明 |
+Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记录，展示和导入按本地时间处理。
+
+| 表 | 作用与约束 |
+|---|---|
+| `transactions` | `id` 为本机自增主键，`uid` 是跨设备稳定标识，带唯一索引。`at` 为发生时间，`created` 为写入时间。手动新增用 `src=0`，确认待处理支出用 `src=1`。`type=0` 表示支出。 |
+| `categories` | `kind=0` 对应支出，`locked` 标识受保护的分类。建议和确认时仅选用有效支出分类。保留旧收入分类和类型字段以兼容历史库。 |
+| `pendings` | 存放未入账的候选记录，包含渠道、金额、商户、建议分类、支付时间 `at` 和入队时间 `created`。界面按 `at` 排序、分组。 |
+| `signals` | `key` 为主键，`seen` 为登记时间。通知事件签名与 `bill:` 开头的账单摘要共用该表。确认或丢弃候选时保留签名。 |
+| `trips` | 旅程归纳界面已停用。保留该表、`Tx.tripId` 及既有迁移，避免旧版升级失败。 |
+
+正式交易及分类采用 `deletedAt` 软删除，普通查询排除已删除记录。待确认记录是临时数据，确认时在同一事务内新增正式账单并移出队列。丢弃待确认项后可以短时撤销。
+
+`MIGRATION_1_2` 到 `MIGRATION_5_6` 均为手写迁移。数据库开启 `exportSchema`，改表须同步迁移、核对 `app/schemas/` 并验证覆盖升级。当前自动记账扩展复用原表。
+
+## 三种写入路径
+
+1. **手动表单**在 `ui/Sheet.kt` 通过 `saveExpense` 提交。`ExpenseSave` 维护写入中、成功和失败状态，拦截重复提交，失败保留填写内容。编辑沿用原记录身份。
+2. **支付通知和文件导入**共用待确认队列。`CaptureService` 监听支付通知，`ui/CaptureImport.kt` 中的 `PendingActions` 提供「记一笔」和「导入账单」。前者复用手动表单，后者读取 CSV 或单表 XLSX。候选去重、分类与复核见 [自动记账设计](auto-capture-design.md)。只有 `confirmPending` 或 `confirmAllPendings` 提交成功后才计入支出。
+3. **JSON 备份**由 `importJson` 合并分类及交易。`mergeBackup` 按 `uid` 比较本地账单和本批记录。旧备份缺少 `uid` 时用发生时间、金额、备注和分类生成稳定标识。备份合并与支付平台明细的预览、入队是两条独立路径。
+
+### 入账与回执（v1.13.34，versionCode 129）
+
+`postPendings` 在单笔和批量确认事务前增加 `pendingWriteCount`，事务成功后先将实际新增的回执入队，最后在 `finally` 中减回计数。应用根层从写入开始拦截触摸与返回操作，避免确认弹窗关闭后误点底层页面。等待超过 500 毫秒时，`SaveReceiptOverlay` 显示进度圈。
+
+正式账单写入成功后，`AppViewModel` 将回执加入 `data/SaveReceipts.kt` 管理的内存队列。独立提交按顺序显示。批量确认和 JSON 备份合并按每次提交实际新增的笔数与总额生成一张回执，`InsertedBills` 忽略冲突跳过的行。首次读取旧账本、仅加入待确认、取消、整批跳过和写入失败均不触发新增反馈。
+
+应用根层统一展示 `SaveReceipt`，动画结束后才移出队列。白色半透明玻璃层遮住背景，阻止触摸、滚动和返回操作穿透。`withFrameNanos` 将反馈时机对齐到对勾的首帧。`SaveNotice.claimFeedback()` 确保同一回执只派发一次音效和震动，避免界面重建时重复播放。编辑已有记录仅显示「修改成功」。
+
+抽屉「常用 → 记账音效」可试听并选择水晶叮、小铜铃、水滴、木鱼或关闭音效，选项存放在 `save_sound`，默认水晶叮。试听和成功提示共用 `SaveSoundPlayer.kt`，跟随媒体音量。`SoundPool` 尚未加载完成或无法播放时改用 `MediaPlayer`。`SaveHaptics.kt` 独立处理震动。待确认的系统通知使用独立通知渠道。
+
+## 删除反馈
+
+正式账单删除统一调用条件软删除，仅更新 `deletedAt IS NULL` 的记录并返回受影响行数。`DeleteFeedback` 在实际写入后发送无重播的事件，失败和重复操作不发送。前台界面消费事件，通过现有播放器播放约 260 毫秒的 `delete_whoosh.wav`。关闭记账音效同时关闭删除声音，使用媒体音量。资源由 `tools/make_delete_sound.py` 生成，属于无旋律的原创噪声音效。后台和页面重建不会补播旧事件。
+
+## 外观主题
+
+| 主题 | `ui_style` | `theme_mode` |
 |---|---|---|
-| `transactions` | `id`(自增)、`catId`、`amount`(**单位：分**)、`note`、`at`(发生时间)、`created`、`src`(0 手动 / 1 自动)、`uid`(32 位唯一)、`deletedAt` | 账单主表；`uid` 为跨设备唯一标识，删除走软删除 |
-| `categories` | `id`(String，内置 `e1`…`e8`，自建 `c<时间戳>`)、`name`、`icon`(emoji 码点)、`locked`、`sort`、`updatedAt`、`deletedAt` | 「其他」`locked=1` 不可删 |
-| `pendings` | `channel`、`amount`、`merchant`、`catId`、`at`(支付时间)、`created`(入队时间) | 待确认队列；**显示用 `at`，不是 `created`** |
-| `signals` | `key` = `包名\|通知key\|时间戳\|金额` | 去重指纹；通过 `@Transaction acceptCaptured()` 与待确认插入原子提交 |
-| `trips` | `id`、`name`、`startAt`、`endAt`、`created`、`updated`、`deletedAt` | v1.10.1 起界面已停用，但实体/表/迁移必须保留，不能回滚数据库版本 |
+| 线条小狗 | `puppy` | `light` |
+| 哆啦A梦 | `pocket` | `light` |
+| 浅色 | `default` | `light` |
+| 深色 | `default` | `dark` |
 
-迁移：`MIGRATION_1_2` / `2_3` / `3_4` / `4_5` / `5_6` 均为手写 SQL，`exportSchema=true`，schema 快照在 `app/schemas/`。
-**新增字段或改表必须同时写迁移并核对生成的 schema**，否则老用户升级会闪退。
+- `AppTheme.from` 读取原有两个偏好键，已移除的风格与跟随系统回退为浅色。`setTheme` 在同一次 DataStore 编辑中保存两个键。`UiStyle.DEFAULT` 由浅色和深色共用，插画主题各自使用固定配色。
+- `ThemePickerOverlay` 使用两列等宽、统一预览和标题高度的卡片，选中边框不会改变布局尺寸。`XzbTheme` 提供颜色和 `LocalSkin`。新增界面复用 `SkinCard`、`BadgedIcon`、`MaterialTheme` 和 `skin.chart`，并核对四种主题。
+- `LedgerArt` 按页面选择本地插画和场景。`LocalArtMotion` 读取独立的 `art_motion` 偏好，默认开启。插画主题可在场景预览中点「记录成功」测试反馈，无需写入账单。
 
-## 自动抓取链路
+## 维护约定
 
-```
-支付 App 发通知
-   ↓ NotificationListenerService.onNotificationPosted
-标题白名单（payTitleRe，微信/支付宝的收款/付款类标题）
-   ↓ 不匹配 → 记日志「忽略(原因)」后 return
-金额解析（[￥¥]x.xx 或 x.xx元）
-   ↓ 失败 → 忽略
-支出词 / 排除词过滤（收款、退款、余额宝转入等排除）
-   ↓
-去重：signals 表 key = 包名|sbn.key|时间戳|金额，命中即丢弃
-   ↓
-分类猜测：商户 / 标题关键词 → catId（猜不到落「其他」）
-   ↓
-写入 pendings（带支付时间 at）
-   ↓
-用户确认 → 插入 transactions(src=1) → 删除该 pending
-```
-
-- 抓取服务是**前台服务 + 通知监听器**，从最近任务划掉不会死。
-- 系统可能冻结进程：`MainActivity` 启动时 `ensureRunning() + sweepNow()` 会把积压通知补捞（窗口 12 小时），并给补录的记录打「补录」角标。
-- 抓取日志：`Android/data/com.catjiang.xiaozhangben/files/capture_log.txt`，设置页可一键打开；调规则先看里面的「忽略(原因)」。
-
-## 主题与皮肤
-
-- `UiStyle`：`default` / `flat` / `fresh` / `retro` / `puppy` / `pocket`；`Skin` 描述该风格的卡片形状、描边、阴影、图标外框（SQUARE / CIRCLE / RING）、标题字体、导航配色、图表调色板。
-- `XzbTheme(mode, accent, style)`：**非默认风格使用固定配色**，深浅模式与强调色只对「默认」生效（避免风格串味）。
-- 新增 UI 必须走皮肤入口：卡片用 `SkinCard {}`、图标用 `BadgedIcon(on) { tint -> ... }`、图表色取 `skin.chart`；直接写死颜色会在不同皮肤下露馅。
-- `ThemePickerOverlay` 是双列、可滚动的底部面板，八个选项使用实际 `XzbTheme` 预览。`ThemeShortcut`、抽屉和根层空白长按共用一个入口状态。`setTheme` 同一次 DataStore 编辑写入 `ui_style` 与 `theme_mode`。
-- `LedgerArt` 分别加载页边和全身 VectorDrawable。`LocalArtMotion` 读取独立偏好 `art_motion`（默认开）；页面激活或保存成功触发短动画，关闭时只保留静态图案，无网络或后台循环。
-
-## 记账和查询
-
-- `ExpenseSave` 由 ViewModel 维护，界面仅在实际落库后通知成功；失败保留填写内容。金额输入校验后转换为 Long 分，不截断高位。
-- `ExpensePeriod` 统一周期和趋势计算；`ExpenseQuery` 负责筛选和排序；`ExpenseCharts` 管理分类柱状图和环形图。首页支持跨周期搜索，热力图可跳转到某天或带入补记日期。
-
-## 关键约束
-
-1. **金额一律用「分」存整型**，只在显示层格式化成元。
-2. **不写死机型/品牌逻辑**：APK 要发给不同手机，权限跳转用「候选组件探测 + 失败回退应用详情」。
-3. **Kotlin 源码不写 emoji 字面量**，用码点构造（写文件工具会损坏 emoji）。
-4. **删除是软删除**（`deletedAt`），为后续云同步合并保留墓碑。
-5. 只记支出，没有收入模块。
+权限跳转保留系统设置和应用详情的回退路径，不将设备型号或本机路径写入产品逻辑。Kotlin 源码中的表情符号通过 `emo` 和码点构造。测试使用匿名样例，覆盖升级前后核对历史交易及数据库完整性。
