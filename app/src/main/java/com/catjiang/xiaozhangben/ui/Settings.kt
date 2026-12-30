@@ -45,7 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,13 +65,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 
 private val icTheme = emo(0x1F317)
 private val icPalette = emo(0x1F3A8)
 private val icCats = emo(0x1F5C2, 0xFE0F)
 private val icExport = emo(0x1F4E4)
-private val icImport = emo(0x1F4E5)
 private val icApp = emo(0x1F9FE)
 private val icRobot = emo(0x1F916)
 private val icOrient = emo(0x1F4F1)
@@ -80,35 +78,10 @@ private val icOrient = emo(0x1F4F1)
 fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var showTips by remember { mutableStateOf(false) }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val json = vm.exportJson()
-                    com.catjiang.xiaozhangben.data.BackupFiles().write(json) { ctx.contentResolver.openOutputStream(uri) }
-                    Toast.makeText(ctx, "已导出到所选位置", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "导出失败：" + e.message, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val text = com.catjiang.xiaozhangben.data.BackupFiles().read { ctx.contentResolver.openInputStream(uri) }
-                    val (added, skipped) = vm.importJson(text)
-                    Toast.makeText(ctx, "导入完成：新增 $added 笔" + if (skipped > 0) "，跳过 $skipped 笔" else "", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "导入失败：文件格式不正确", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
+    if (showBackup) BackupDialog(vm) { showBackup = false }
 
     var permOn by remember { mutableStateOf(CaptureService.listenerEnabled(ctx)) }
     var batt by remember { mutableStateOf(CaptureService.batteryIgnored(ctx)) }
@@ -355,27 +328,14 @@ fun SettingsScreen(vm: AppViewModel, onOpenCats: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
             Column {
                 Row(
-                    Modifier.fillMaxWidth().clickable { exportLauncher.launch(backupFileName()) }.padding(14.dp),
+                    Modifier.fillMaxWidth().clickable { showBackup = true }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(icExport, fontSize = 17.sp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("导出数据", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("选择保存位置，导出 JSON 备份文件", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Row(
-                    Modifier.fillMaxWidth().clickable { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(icImport, fontSize = 17.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("导入数据", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("选择备份文件，合并去重导入", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("账本备份", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("导出 JSON，或预览并合并备份", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

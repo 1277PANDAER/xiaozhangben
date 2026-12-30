@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 
 fun emo(vararg codes: Int): String {
     val sb = StringBuilder()
@@ -154,6 +153,9 @@ interface AppDao {
 
     @Query("SELECT uid FROM transactions")
     suspend fun txUids(): List<String>
+
+    @Query("SELECT amount FROM transactions WHERE deletedAt IS NULL")
+    suspend fun activeTxAmounts(): List<Long>
 
     @Query("SELECT * FROM pendings WHERE id = :id")
     suspend fun pendingById(id: Long): Pending?
@@ -474,7 +476,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDb.get(app)
     private val dao = db.dao()
     private val store = SettingsStore(app)
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val backups = BackupStore(db)
 
     val settings = store.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val txs = dao.txFlow().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -665,31 +667,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun exportJson(): String {
-        // 同一事务取数据库当前快照，避免刚打开页面时导出尚未就绪的界面缓存。
-        val backup = db.withTransaction {
-            backupOf(dao.allCats(), dao.allTx(), java.text.SimpleDateFormat(
-                "yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA).format(java.util.Date()))
-        }
-        return withContext(Dispatchers.Default) { json.encodeToString(Backup.serializer(), backup) }
+    internal val backupImport = BackupImportSession(viewModelScope, backups::preview) { preview ->
+        backups.merge(preview).also { result -> result.receipt?.let { receipts.enqueue(it) } }
     }
 
-    suspend fun importJson(text: String): Pair<Int, Int> {
-        val b = withContext(Dispatchers.Default) { json.decodeFromString(Backup.serializer(), text) }
-        val saved = db.withTransaction {
-            val existingCats = dao.catFlow().first().map { it.id }.toSet()
-            val newCats = b.categories.filter { it.id !in existingCats }
-                .map { Category(it.id, it.name, it.icon, it.locked, it.sort, kind = it.kind) }
-            if (newCats.isNotEmpty()) dao.insertCats(newCats)
-            val (newTx, _) = mergeBackup(dao.txUids().toSet(), b.transactions)
-            val inserted = InsertedBills()
-            if (newTx.isNotEmpty()) dao.insertTxIgnore(newTx).forEachIndexed { index, id ->
-                inserted.add(id, newTx[index].amount)
-            }
-            inserted.result()
-        }
-        if (saved != null) receipts.enqueue(saved)
-        val added = saved?.count ?: 0
-        return added to (b.transactions.size - added)
-    }
+    suspend fun exportJson(): String = backups.exportJson()
 }

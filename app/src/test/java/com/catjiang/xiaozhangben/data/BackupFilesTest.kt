@@ -45,4 +45,45 @@ class BackupFilesTest {
         catch (_: IOException) { }
         assertTrue(closed)
     }
+
+    @Test fun `恰好达到字节上限仍能读取`() = runBlocking {
+        val text = " ".repeat(BackupCodec.MAX_BYTES)
+        assertEquals(text, BackupFiles().read { ByteArrayInputStream(text.toByteArray()) })
+    }
+
+    @Test fun `超限只多读一个字节就失败且关闭流`() = runBlocking {
+        var consumed = 0
+        var closed = false
+        val stream = object : java.io.InputStream() {
+            override fun read(): Int { consumed++; return 32 }
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                java.util.Arrays.fill(bytes, offset, offset + length, 32.toByte())
+                consumed += length
+                return length
+            }
+            override fun close() { closed = true }
+        }
+        try { BackupFiles().read { stream }; fail("expected BackupProblem") }
+        catch (failure: BackupProblem) { assertTrue(failure.message.orEmpty().contains("10 MB")) }
+        assertEquals(BackupCodec.MAX_BYTES + 1, consumed)
+        assertTrue(closed)
+    }
+
+    @Test fun `非法UTF8必须报错不能静默替换备注`() = runBlocking {
+        try { BackupFiles().read { ByteArrayInputStream(byteArrayOf(0xC3.toByte(), 0x28)) }; fail("expected BackupProblem") }
+        catch (failure: BackupProblem) { assertTrue(failure.message.orEmpty().contains("编码")) }
+    }
+
+    @Test fun `BOM读入兼容并且读取失败仍关闭流`() = runBlocking {
+        assertEquals("中文", BackupFiles().read { ByteArrayInputStream("\uFEFF中文".toByteArray()) })
+        var closed = false
+        val stream = object : java.io.InputStream() {
+            override fun read(): Int { throw IOException("fake read failure") }
+            override fun close() { closed = true }
+        }
+        try { BackupFiles().read { stream }; fail("expected IOException") }
+        catch (_: IOException) { }
+        assertTrue(closed)
+    }
+
 }

@@ -181,32 +181,8 @@ fun ProfileScreen(
     }
     CaptureService.ensureChannel(ctx)
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val json = vm.exportJson()
-                    com.catjiang.xiaozhangben.data.BackupFiles().write(json) { ctx.contentResolver.openOutputStream(uri) }
-                    Toast.makeText(ctx, "已导出", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "导出失败：" + e.message, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val text = com.catjiang.xiaozhangben.data.BackupFiles().read { ctx.contentResolver.openInputStream(uri) }
-                    val (added, skipped) = vm.importJson(text)
-                    Toast.makeText(ctx, "导入完成：新增 $added 笔" + if (skipped > 0) "，跳过 $skipped 笔" else "", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "导入失败：文件格式不正确", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
+    if (showBackup) BackupDialog(vm) { showBackup = false }
 
     Column(
         Modifier
@@ -389,8 +365,7 @@ fun ProfileScreen(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FuncPill("分类管理", Modifier.weight(1f)) { onOpenCats() }
-            FuncPill("导出", Modifier.weight(1f)) { exportLauncher.launch("xiaozhangben-" + BuildConfig.VERSION_NAME + ".json") }
-            FuncPill("导入", Modifier.weight(1f)) { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
+            FuncPill("账本备份", Modifier.weight(2f)) { showBackup = true }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -780,7 +755,7 @@ fun ProfileDrawer(
     var drawerBalInput by remember { mutableStateOf("") }
     var drawerProfileEdit by remember { mutableStateOf(false) }
     var soundDraft by rememberSaveable { mutableStateOf<SaveSound?>(null) }
-    var showBackup by remember { mutableStateOf(false) }
+    var showBackup by rememberSaveable { mutableStateOf(false) }
     var drawerNick by remember { mutableStateOf("") }
     var drawerAvatar by remember { mutableStateOf("") }
     val avatarFile = remember(settings.avatarPath) {

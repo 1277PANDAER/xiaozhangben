@@ -10,7 +10,7 @@
 
 待确认 → PendingScreen → 用户确认 → transactions
 首页或待确认页「记一笔」 → AddEditSheet → saveExpense → transactions
-JSON 备份 → importJson → mergeBackup → transactions
+JSON 备份 → BackupFiles → BackupCodec → BackupStore.preview → 用户确认 → BackupStore.merge → transactions
 ```
 
 - `data/Data.kt` 定义实体、DAO、数据库迁移、`SettingsStore` 和 `AppViewModel`。`txs`、`cats`、`pendings` 来自 Room，`settings` 来自 `xzb_settings`。新建界面读到的是当前状态，不能依靠列表长度变化判断用户刚保存了一笔。
@@ -37,7 +37,19 @@ Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记�
 
 1. **手动表单**在 `ui/Sheet.kt` 通过 `saveExpense` 提交。`ExpenseSave` 维护写入中、成功和失败状态，拦截重复提交，失败保留填写内容。编辑沿用原记录身份。
 2. **支付通知和文件导入**共用待确认队列。`CaptureService` 监听支付通知，`ui/CaptureImport.kt` 中的 `PendingActions` 提供「记一笔」和「导入账单」。前者复用手动表单，后者读取 CSV 或单表 XLSX。候选去重、分类与复核见 [自动记账设计](auto-capture-design.md)。只有 `confirmPending` 或 `confirmAllPendings` 提交成功后才计入支出。
-3. **JSON 备份**由 `importJson` 合并分类及交易。活跃抽屉中的 `BackupDialog` 管理文件选择、处理与错误状态。`BackupFiles` 在 IO 线程打开、读写和关闭文件流，空流明确失败。`mergeBackup` 按 `uid` 比较本地账单和本批记录。旧备份缺少 `uid` 时用发生时间、金额、备注和分类生成稳定标识。备份合并与支付平台明细的预览、入队是两条独立路径。备份模型、纯合并和导出转换位于 `data/Backup.kt`。导出在同一个 Room 事务读取全部分类与交易，再过滤软删除记录，保留历史交易 `type` 与分类 `kind`。序列化与解码放在 Default 线程。当前 JSON 仅含账目和分类，不包含头像、设置与待确认记录。
+3. **JSON 备份**由 `BackupStore` 管理数据库快照、导入预览与确认合并，`AppViewModel` 持有 `BackupImportSession`。活跃抽屉、旧个人页和旧设置页统一调用 `BackupDialog`，旧版直接导入方法已移除。备份合并与支付平台明细的预览、入队保持独立。
+
+### 备份预览与确认（v1.13.37，versionCode 132）
+
+- `BackupFiles` 在 IO 线程打开、读写和关闭文件流，读取按实际字节限制为 10 MiB，超限最多多读一个字节，拒绝非法 UTF-8。空流、读写和权限异常明确失败。
+- `BackupCodec` 在 Default 线程解析与校验 schema 1，检查应用标记、必要集合、字段类型、分类身份、交易类型、正数金额、总额溢出、时间及备注范围。嵌套最多 32 层，分类最多 2000 个，账目最多 50000 笔。这些是当前实现的处理上限，可按后续性能测试调整。
+- 合法旧文件可以省略应用标记、schema 和各可选字段。兼容旧编码器省略空列表的行为，新的导出明确写出元数据与空列表。历史收入 `type` 和分类 `kind` 保留。
+- `BackupStore.preview` 读取同一事务中的当前分类和交易 uid，随后用纯函数 `planBackup` 计算预计新增、重复和分类回退。此阶段不写数据库。
+- `BackupImportSession` 以 StateFlow 表达读取、预览、写入、完成和失败。确认前取消不写库，重复确认只提交一次，合并失败保留预览供重试。配置变化期间由 ViewModel 保留已读取内容和处理状态。
+- 确认时 `BackupStore.merge` 在单个 Room 事务内重新读取分类和 uid、重新计划、核对与本机合计金额、插入分类及账目，结果按实际插入数计算。使用全部分类及交易身份进行判重，包含软删除墓碑。同标识分类保留本机版本。分类缺失、已删除或与账目类型不匹配时归入对应的其他分类，在预览和结果中提示。
+- `mergeBackup` 按 uid 比较本机及本批记录，旧文件没有 uid 时沿用稳定指纹。`Backup.kt` 保留模型、纯合并和导出转换。
+- 导出仍在同一个 Room 事务读取全部分类与交易，过滤软删除记录。JSON 只含账目和分类，不包含头像、设置、待确认记录及软删除墓碑。
+
 
 ### 入账与回执（v1.13.34，versionCode 129）
 

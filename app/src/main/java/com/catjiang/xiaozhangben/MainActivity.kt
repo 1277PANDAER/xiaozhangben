@@ -161,7 +161,7 @@ private fun AppRoot(vm: AppViewModel, openPending: Boolean, onHandled: () -> Uni
     var fabCenter by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var themePicker by remember { mutableStateOf(false) }
-    var profileOpen by remember { mutableStateOf(false) }
+    var profileOpen by rememberSaveable { mutableStateOf(false) }
     var nowTick by remember { mutableStateOf(System.currentTimeMillis()) }
     var savedPulse by remember { mutableIntStateOf(0) }
     var savedFocusId by remember { mutableLongStateOf(-1L) }
