@@ -1,10 +1,13 @@
 package com.catjiang.xiaozhangben.ui
 
+import android.graphics.Region
+import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +24,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
@@ -32,66 +39,126 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.catjiang.xiaozhangben.data.Category
+import kotlin.math.ceil
 
-/** 热力图专属日票：揉皱纸团分面舒展，最后由右上方斜插图钉固定。 */
+/** 小票从所点日期的实际触点快速冒出；点击当前纸面外的任何空白即可收起。 */
 @Composable
 internal fun PinnedDayReceipt(
-    receipt: ReceiptBatch, categories: Map<String, Category>, onAdd: () -> Unit, onDismiss: () -> Unit
+    receipt: ReceiptBatch, categories: Map<String, Category>, anchor: ReceiptPopupAnchor?,
+    onAdd: () -> Unit, onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val opening = remember(receipt.key) { Animatable(0f) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
+    var closing by remember(receipt.key) { mutableStateOf(false) }
+    val dismiss = { closing = true }
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
-        val unfold = rememberPaperUnfold(receipt.paperProfile.tearSeed, opening)
         val view = LocalView.current
-        SideEffect { (view.parent as? DialogWindowProvider)?.window?.setWindowAnimations(0) }
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .34f * opening.value))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss))
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var target by remember(receipt.key) { mutableStateOf<ReceiptPopupBounds?>(null) }
+        val leftInset = with(density) { (receipt.paperProfile.leftInsetDp + 4).dp.toPx() }
+        val rightInset = with(density) { (receipt.paperProfile.rightInsetDp + 4).dp.toPx() }
+        // 和实际绘制复用同一张纸轮廓：透明留边、撕口、折角裁切处不拦住背景点击。
+        val paperRegion = remember(target, leftInset, rightInset, density, direction, receipt.paperProfile, colors) {
+            target?.takeIf { it.width > leftInset + rightInset && it.height > 0f }?.let { bounds ->
+                val size = Size(bounds.width - leftInset - rightInset, bounds.height)
+                val outline = receiptPaperHitOutline(size, direction, density, receipt.paperProfile, colors)
+                Region().apply { setPath(outline.asAndroidPath(), Region(0, 0, ceil(size.width).toInt(), ceil(size.height).toInt())) }
+            }
+        }
+        val insidePaper by rememberUpdatedState(newValue = { point: Offset ->
+            val coordinates = rootCoordinates?.takeIf { it.isAttached }
+            val bounds = target
+            if (coordinates == null || bounds == null || paperRegion == null) false else {
+                val screen = coordinates.receiptScreenPosition(view, point)
+                val frame = receiptPopupFrame(anchor, bounds, opening.value)
+                val local = frame.localPoint(screen.x, screen.y, bounds)
+                receiptPopupContains(frame, bounds, screen.x, screen.y, leftInset, rightInset) &&
+                    paperRegion.contains((local.first - leftInset).toInt(), local.second.toInt())
+            }
+        })
+        LaunchedEffect(target != null, closing) {
+            if (closing) {
+                opening.animateTo(0f, tween(150, easing = CubicBezierEasing(.4f, 0f, 1f, 1f)))
+                currentDismiss()
+            } else if (target != null) {
+                opening.animateTo(1f, tween(300, easing = CubicBezierEasing(.2f, 0f, 0f, 1f)))
+            }
+        }
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.apply {
+                setWindowAnimations(0)
+                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            }
+        }
+        // 在唯一的全屏祖先上接收空白点击，不依赖被透明布局覆盖的底层 sibling。
+        // detectTapGestures 会尊重按钮/滚动的事件消费，纸内阅读或滑动不会误关闭。
+        Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoordinates = it }
+            .background(Color.Black.copy(alpha = .34f * opening.value))
+            .pointerInput(receipt.key) { detectTapGestures { point -> if (!insidePaper(point)) dismiss() } }) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 24.dp)) {
-                Box(Modifier.align(Alignment.Center).widthIn(max = 440.dp).fillMaxWidth().heightIn(max = maxHeight)) {
-                    ReceiptPaper(Modifier.then(unfold).semantics { paneTitle = "当日小票" }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                        profile = receipt.paperProfile, top = true, bottom = true) {
-                        Column(Modifier.fillMaxWidth()) {
-                            // 固定图钉留白；页眉和明细一起滚动，避免大字体时页眉挤没正文。
-                            Spacer(Modifier.height(receipt.paperProfile.safeInsetDp(top = true, minimum = 58).dp))
-                            LazyColumn(Modifier.weight(1f, fill = false)) {
-                                item(key = "day-receipt-header", contentType = "day-receipt-header") {
-                                    ReceiptHeader(receipt, sortMode = 0, page = 0, reservePaperTop = false)
+                Box(Modifier.align(Alignment.Center).widthIn(max = 440.dp).fillMaxWidth().heightIn(max = maxHeight)
+                    .onGloballyPositioned { coordinates ->
+                        val screen = coordinates.receiptScreenPosition(view)
+                        target = ReceiptPopupBounds(screen.x, screen.y, coordinates.size.width.toFloat(), coordinates.size.height.toFloat())
+                    }) {
+                    Box(Modifier.graphicsLayer {
+                        val bounds = target
+                        if (bounds == null) alpha = 0f else {
+                            val frame = receiptPopupFrame(anchor, bounds, opening.value)
+                            transformOrigin = TransformOrigin.Center
+                            translationX = frame.centerX - bounds.centerX
+                            translationY = frame.centerY - bounds.centerY
+                            scaleX = frame.scale
+                            scaleY = frame.scale
+                            alpha = frame.alpha
+                        }
+                    }) {
+                        ReceiptPaper(Modifier.semantics { paneTitle = "当日小票" },
+                            profile = receipt.paperProfile, top = true, bottom = true) {
+                            Column(Modifier.fillMaxWidth()) {
+                                // 固定图钉留白；页眉和明细一起滚动，避免大字体时页眉挤没正文。
+                                Spacer(Modifier.height(receipt.paperProfile.safeInsetDp(top = true, minimum = 58).dp))
+                                LazyColumn(Modifier.weight(1f, fill = false)) {
+                                    item(key = "day-receipt-header", contentType = "day-receipt-header") {
+                                        ReceiptHeader(receipt, sortMode = 0, page = 0, reservePaperTop = false)
+                                    }
+                                    if (receipt.rows.isEmpty()) item {
+                                        Text("这一天没有支出记录", color = colors.onSurfaceVariant, fontSize = 13.sp,
+                                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 30.dp))
+                                    }
+                                    items(receipt.rows, key = { it.id }, contentType = { "day-receipt-row" }) { tx ->
+                                        ReceiptRow(tx, categories[tx.catId], showDate = false, flash = false, flashKey = 0)
+                                    }
                                 }
-                                if (receipt.rows.isEmpty()) item {
-                                    Text("这一天没有支出记录", color = colors.onSurfaceVariant, fontSize = 13.sp,
-                                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 30.dp))
-                                }
-                                items(receipt.rows, key = { it.id }, contentType = { "day-receipt-row" }) { tx ->
-                                    ReceiptRow(tx, categories[tx.catId], showDate = false, flash = false, flashKey = 0)
-                                }
-                            }
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                                ReceiptRule()
-                                ReceiptTotals(receipt.totalCents, receipt.rows.size)
-                                ReceiptRule()
-                                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp,
-                                    bottom = receipt.paperProfile.safeInsetDp(top = false, minimum = 20).dp)) {
-                                    if (maxWidth < 220.dp || LocalDensity.current.fontScale > 1.35f) {
-                                        Column(Modifier.fillMaxWidth()) {
-                                            Button(onClick = { if (opening.value >= .96f) onAdd() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("补记这一天") }
-                                            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("关闭") }
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                                    ReceiptRule()
+                                    ReceiptTotals(receipt.totalCents, receipt.rows.size)
+                                    ReceiptRule()
+                                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp,
+                                        bottom = receipt.paperProfile.safeInsetDp(top = false, minimum = 20).dp)) {
+                                        if (maxWidth < 220.dp || LocalDensity.current.fontScale > 1.35f) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                Button(onClick = { if (!closing) onAdd() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("补记这一天") }
+                                                TextButton(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("关闭") }
+                                            }
+                                        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(onClick = dismiss, modifier = Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp)) { Text("关闭") }
+                                            Button(onClick = { if (!closing) onAdd() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("补记这一天") }
                                         }
-                                    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(onClick = onDismiss, modifier = Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp)) { Text("关闭") }
-                                        Button(onClick = { if (opening.value >= .96f) onAdd() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("补记这一天") }
                                     }
                                 }
                             }
                         }
+                        PaperPin(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 36.dp).width(48.dp).height(58.dp),
+                            progress = { 1f })
                     }
-                    PaperPin(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 36.dp).width(48.dp).height(58.dp),
-                        progress = { ((opening.value - .79f) / .21f).coerceIn(0f, 1f) })
                 }
             }
         }

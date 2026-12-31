@@ -231,6 +231,7 @@ fun StatisticsScreen(
     val (period, changePeriod) = rememberExpensePeriod(nowTick) { selectedCat = "" }
     var heatPage by rememberSaveable { mutableStateOf(36) }
     var detailDay by remember { mutableStateOf(0L) }
+    var detailAnchor by remember { mutableStateOf<ReceiptPopupAnchor?>(null) }
     var trendMode by rememberSaveable { mutableStateOf("month") } // "month": 每月趋势; "day": 每日趋势
     var trendPoint by rememberSaveable { mutableStateOf(-1) }
     var trendMonth by rememberSaveable { mutableStateOf(0) }
@@ -289,7 +290,7 @@ fun StatisticsScreen(
                         dayTotals = allDayTotals,
                         page = heatPage,
                         onPageChange = { heatPage = it },
-                        onDayClick = { ts -> detailDay = ts }
+                        onDayClick = { ts, anchor -> detailAnchor = anchor; detailDay = ts }
                     )
                 }
             }
@@ -362,6 +363,7 @@ fun StatisticsScreen(
     }
     if (detailDay > 0L) DayDetailOverlay(
         day = detailDay,
+        anchor = detailAnchor,
         txs = txs,
         cats = cats,
         onAdd = { val day = detailDay; detailDay = 0L; onAddDay(day) },
@@ -374,6 +376,7 @@ fun StatisticsScreen(
 @Composable
 private fun DayDetailOverlay(
     day: Long,
+    anchor: ReceiptPopupAnchor?,
     txs: List<Tx>,
     cats: List<Category>,
     onAdd: () -> Unit,
@@ -385,7 +388,7 @@ private fun DayDetailOverlay(
     }
     if (LocalSkin.current.style == UiStyle.RECEIPT) {
         val receipt = remember(day, items) { ReceiptBatch("day-$day", items, false, emptyDay = day) }
-        PinnedDayReceipt(receipt, catMap, onAdd, onDismiss)
+        PinnedDayReceipt(receipt, catMap, anchor, onAdd, onDismiss)
         return
     }
     val total = items.sumOf { it.amount }
@@ -504,7 +507,7 @@ private fun BillsMonthHeat(
     dayTotals: Map<Long, Long>,
     page: Int,
     onPageChange: (Int) -> Unit,
-    onDayClick: (Long) -> Unit
+    onDayClick: (Long, ReceiptPopupAnchor?) -> Unit
 ) {
     val baseCal = java.util.Calendar.getInstance().apply { timeInMillis = todayStart; set(java.util.Calendar.DAY_OF_MONTH, 1) }
     val baseMonth = baseCal.timeInMillis
@@ -538,11 +541,7 @@ private fun BillsMonthHeat(
                                 Box(
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
                                         .background(cellColors.background)
-                                        .then(if (future) Modifier else Modifier.clickable(
-                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                            indication = null,
-                                            role = androidx.compose.ui.semantics.Role.Button
-                                        ) { onDayClick(ts) })
+                                        .heatmapDayClick(enabled = !future) { anchor -> onDayClick(ts, anchor) }
                                         .padding(2.dp),
                                     contentAlignment = Alignment.Center
                                 ) {

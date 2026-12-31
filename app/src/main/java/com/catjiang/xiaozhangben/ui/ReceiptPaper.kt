@@ -64,6 +64,26 @@ private class ReceiptShape(
     }
 }
 
+/** 纸面及可见卷边的并集；纸背仍属于小票，只有真正透明的角才交给背景关闭。 */
+internal fun receiptPaperHitOutline(
+    size: Size, layoutDirection: LayoutDirection, density: Density,
+    profile: ReceiptPaperProfile, colors: ColorScheme
+): Path {
+    val outline = (ReceiptShape(top = true, bottom = true, profile)
+        .createOutline(size, layoutDirection, density) as Outline.Generic).path
+    for (turn in profile.turns.filter { it.kind == PaperTurnKind.CURL }) {
+        val extent = turn.extent(size, density)
+        val curl = android.graphics.Path(buildCurlArt(turn, extent, colors).outline.asAndroidPath())
+        val transform = android.graphics.Matrix().apply {
+            setScale(if (turn.corner.left) 1f else -1f, if (turn.corner.top) 1f else -1f)
+            postTranslate(if (turn.corner.left) 0f else size.width, if (turn.corner.top) 0f else size.height)
+        }
+        curl.transform(transform)
+        outline.asAndroidPath().op(curl, android.graphics.Path.Op.UNION)
+    }
+    return outline
+}
+
 private fun Path.roughEdge(from: Float, to: Float, y: Float, tooth: Float, depth: Float, seed: Int) {
     val count = (kotlin.math.abs(to - from) / tooth).toInt().coerceAtLeast(1)
     val step = (to - from) / count
