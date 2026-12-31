@@ -20,11 +20,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 默认风格支持浅色和深色；插画风格使用独立的配色与图形 */
+/** 默认风格支持浅色和深色；插画与纸票风格使用各自的皮肤。 */
 enum class UiStyle(val key: String, val label: String) {
     DEFAULT("default", "默认"),
     PUPPY("puppy", "线条小狗"),
-    POCKET("pocket", "哆啦A梦");
+    POCKET("pocket", "哆啦A梦"),
+    RECEIPT("receipt", "纸间小票");
 
     companion object {
         fun of(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: DEFAULT

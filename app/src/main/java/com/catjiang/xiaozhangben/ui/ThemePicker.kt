@@ -69,6 +69,7 @@ fun ThemePickerOverlay(
                                 onPickStyle(opt)
                             }
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -105,10 +106,10 @@ private fun ThemeTile(option: AppTheme, selected: Boolean, modifier: Modifier, o
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.Center) {
                     ThemeWatermark(Modifier.matchParentSize(), style)
-                    if (style.illustrated) {
-                        LedgerArt(style, Modifier.fillMaxSize(), Scene.PROFILE, animate = selected)
-                    } else {
-                        LedgerThumbnail()
+                    when {
+                        style.illustrated -> LedgerArt(style, Modifier.fillMaxSize(), Scene.PROFILE, animate = selected)
+                        style == UiStyle.RECEIPT -> ReceiptThumbnail()
+                        else -> LedgerThumbnail()
                     }
                 }
                 Box(Modifier.height(with(LocalDensity.current) { 24.sp.toDp() }), contentAlignment = Alignment.Center) {

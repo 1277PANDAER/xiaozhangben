@@ -77,11 +77,18 @@ Room 当前为 **v6**，金额使用 `Long`，单位为分。时间以毫秒记�
 | 哆啦A梦 | `pocket` | `light` |
 | 浅色 | `default` | `light` |
 | 深色 | `default` | `dark` |
+| 纸间小票 | `receipt` | `light` |
 
 - `AppTheme.from` 读取原有两个偏好键，已移除的风格与跟随系统回退为浅色。`setTheme` 在同一次 DataStore 编辑中保存两个键。`UiStyle.DEFAULT` 由浅色和深色共用，插画主题各自使用固定配色。
-- `ThemePickerOverlay` 使用两列等宽、统一预览和标题高度的卡片，选中边框不会改变布局尺寸。`XzbTheme` 提供颜色和 `LocalSkin`。新增界面复用 `SkinCard`、`BadgedIcon`、`MaterialTheme` 和 `skin.chart`，并核对四种主题。
+- `ThemePickerOverlay` 使用两列等宽、统一预览和标题高度的卡片，选中边框不会改变布局尺寸。`XzbTheme` 提供颜色和 `LocalSkin`。新增界面复用 `SkinCard`、`BadgedIcon`、`MaterialTheme` 和 `skin.chart`，并核对五种主题；最后一行只有一张卡片时保留半宽，避免缩略图比例变化。
 - `ThemeWatermark` 按比例绘制两个插画主题的淡色背景，摘要卡限制在右上区域，不覆盖图表与列表主体。该图层没有点击和朗读内容。
 - `LedgerArt` 按页面选择本地插画和场景。`LocalArtMotion` 读取独立的 `art_motion` 偏好，默认开启。插画主题可在场景预览中点「记录成功」测试反馈，无需写入账单。
+
+### 纸间小票（v1.13.38）
+
+`ReceiptModel.kt` 接收 `HomePage` 已完成查询、筛选、排序的结果，不读写数据库。时间倒序按本地自然日汇票，金额排序维持全局顺序并每 20 笔分页，页章使用实际起止日期。合计仅对应当前票面记录，金额及数字动画终点保持 Long 分精度。
+
+`Receipt.kt` 从 `MaterialTheme` / `LocalSkin` 获取纸张、墨色、印泥色及标题字体。纸纹、撕边、虚线、条码式装饰和卷角均为原生绘制；装饰无读屏语义，日期章提供完整日期描述。窄屏、大字体及长金额改为纵向布局。每张票的页眉、逐笔交易、页脚分别进入 LazyColumn，复用既有点击与左滑操作，不增加写入路径或业务状态。
 
 ## 维护约定
 

@@ -1,0 +1,36 @@
+package com.catjiang.xiaozhangben.ui
+
+import com.catjiang.xiaozhangben.data.Tx
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+/** 只接收首页已筛选、已排序的结果，不重新查询或改变账单顺序。 */
+internal data class ReceiptBatch(val key: String, val rows: List<Tx>, val showDate: Boolean) {
+    val startDay: Long = dayStart(rows.minOf { it.at })
+    val endDay: Long = dayStart(rows.maxOf { it.at })
+    val totalCents: Long = rows.sumOf { it.amount }
+}
+
+internal fun receiptBatches(sorted: List<Tx>, sortMode: Int): List<ReceiptBatch> =
+    if (sortMode == 0) {
+        sorted.groupBy { dayStart(it.at) }.map { (day, rows) -> ReceiptBatch("day-$day", rows, false) }
+    } else {
+        // 金额排序不可重新按日聚合；每 20 笔一张，日期章覆盖该张实际的起止日期。
+        sorted.chunked(20).mapIndexed { index, rows -> ReceiptBatch("sorted-$index", rows, true) }
+    }
+
+internal fun receiptDate(at: Long): String = DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.ROOT)
+    .format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
+
+/** 打印金额始终使用整数分，包含极大金额时也不经 Double 丢失分位。 */
+internal fun receiptMoney(cents: Long): String =
+    (if (cents < 0) "-" else "") + "¥" + abs(cents / 100) + "." + abs(cents % 100).toString().padStart(2, '0')
+
+/** 只用于数字滚动；整数插值避免动画期间超大金额溢出，终点精确到分。 */
+internal fun receiptProgressCents(cents: Long, progress: Int): Long {
+    val step = progress.coerceIn(0, 1000).toLong()
+    return (cents / 1000) * step + (cents % 1000) * step / 1000
+}

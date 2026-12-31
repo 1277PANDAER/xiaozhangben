@@ -48,7 +48,7 @@ internal enum class Scene(val label: String, val puppy: Int, val pocket: Int) {
 internal fun Scene.drawable(style: UiStyle): Int = when (style) {
     UiStyle.PUPPY -> puppy
     UiStyle.POCKET -> pocket
-    UiStyle.DEFAULT -> 0
+    UiStyle.DEFAULT, UiStyle.RECEIPT -> 0
 }
 
 @Composable
@@ -67,7 +67,7 @@ internal fun ThemeShortcut(onClick: () -> Unit, active: Boolean, scene: Scene, t
 internal fun themeBackdrop(style: UiStyle): Int? = when (style) {
     UiStyle.PUPPY -> R.drawable.ledger_puppy_ambient
     UiStyle.POCKET -> R.drawable.ledger_pocket_ambient
-    UiStyle.DEFAULT -> null
+    UiStyle.DEFAULT, UiStyle.RECEIPT -> null
 }
 
 @Composable

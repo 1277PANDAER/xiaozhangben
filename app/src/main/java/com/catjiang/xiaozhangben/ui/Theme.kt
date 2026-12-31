@@ -77,6 +77,29 @@ fun XzbTheme(
                 else listOf(primary, Color(0xFFFAAB23), Color(0xFFEF6365), Color(0xFF30AAAC),
                     Color(0xFF8294D5), Color(0xFF4CB4EC), Color(0xFFAB77AD), Color(0xFF70B473)))
         }
+        UiStyle.RECEIPT -> {
+            // 纸、墨、印泥共用 M3 角色，弹层、图表、表单也随新主题走色。
+            val ink = Color(0xFF4C4436)
+            val muted = Color(0xFF847762)
+            val paper = Color(0xFFFAF2DD)
+            val desk = Color(0xFFE7DFCE)
+            val edge = Color(0xFFD8CCB3)
+            val stamp = Color(0xFFAF4338)
+            val soft = Color(0xFFEFE4CB)
+            scheme = lightColorScheme(
+                primary = stamp, onPrimary = Color.White,
+                primaryContainer = soft, onPrimaryContainer = ink,
+                secondary = muted, onSecondary = Color.White,
+                secondaryContainer = soft, onSecondaryContainer = ink,
+                background = desk, onBackground = ink, surface = paper, onSurface = ink,
+                surfaceVariant = soft, onSurfaceVariant = muted, outline = edge, outlineVariant = edge,
+                error = stamp, onError = Color.White
+            )
+            skin = Skin(ui, RoundedCornerShape(8.dp), BorderStroke(1.dp, edge), 1.dp,
+                IconBadge.NONE, FontFamily.Serif, paper, ink, soft,
+                listOf(stamp, Color(0xFF7C8B68), Color(0xFFBF9456), Color(0xFF8B778B),
+                    Color(0xFF698888), Color(0xFFBD8470), Color(0xFF9E9169), Color(0xFF7F87A0)))
+        }
         UiStyle.DEFAULT -> {
             val a = accentColor(accent)
             scheme = if (mode == "dark") darkColorScheme(

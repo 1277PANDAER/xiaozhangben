@@ -344,12 +344,14 @@ val Context.dataStore by preferencesDataStore("xzb_settings")
 /** 使用原有的两个偏好键，旧风格和跟随系统在读取时统一回退至浅色。 */
 enum class AppTheme(val style: String, val mode: String) {
     PUPPY("puppy", "light"), POCKET("pocket", "light"),
-    LIGHT("default", "light"), DARK("default", "dark");
+    LIGHT("default", "light"), DARK("default", "dark"),
+    RECEIPT("receipt", "light");
 
     companion object {
         fun from(style: String?, mode: String?): AppTheme = when (style) {
             PUPPY.style -> PUPPY
             POCKET.style -> POCKET
+            RECEIPT.style -> RECEIPT
             null, LIGHT.style -> if (mode == DARK.mode) DARK else LIGHT
             else -> LIGHT
         }

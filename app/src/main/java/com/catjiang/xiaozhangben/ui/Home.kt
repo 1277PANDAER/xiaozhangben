@@ -760,8 +760,12 @@ private fun HomePage(
         }
     }
     val displayTxs = remember(listTxs, sortMode) { sortedExpenses(listTxs, sortMode) }
-    val groups = remember(displayTxs, sortMode) {
-        if (sortMode == 0) displayTxs.groupBy { dayStart(it.at) } else emptyMap()
+    val receiptStyle = LocalSkin.current.style == UiStyle.RECEIPT
+    val groups = remember(displayTxs, sortMode, receiptStyle) {
+        if (sortMode == 0 && !receiptStyle) displayTxs.groupBy { dayStart(it.at) } else emptyMap()
+    }
+    val receipts = remember(displayTxs, sortMode, receiptStyle) {
+        if (receiptStyle) receiptBatches(displayTxs, sortMode) else emptyList()
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(searchQuery, periodOnly, sortMode) {
@@ -797,7 +801,7 @@ private fun HomePage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (!searchOn) "账单明细" else if (searchQuery.isBlank()) "搜索账单" else searchSummary,
+                    if (!searchOn) (if (receiptStyle) "账单小票" else "账单明细") else if (searchQuery.isBlank()) "搜索账单" else searchSummary,
                     modifier = Modifier.weight(1f),
                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -852,7 +856,9 @@ private fun HomePage(
             }
         }
 
-        if (sortMode == 0) {
+        if (receiptStyle) {
+            receiptItems(receipts, catMap, sortMode, pulseKey, pulseId, onEdit, onDelete, onRowClick)
+        } else if (sortMode == 0) {
             groups.forEach { (day, list) ->
                 item(key = "h$day") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1044,7 +1050,7 @@ fun SwipeRow(
     val offsetX = remember(rowKey) { Animatable(0f) }
     val maxSwipe = with(LocalDensity.current) { 144.dp.toPx() }
     Box(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
             Box(
                 Modifier
                     .width(72.dp)

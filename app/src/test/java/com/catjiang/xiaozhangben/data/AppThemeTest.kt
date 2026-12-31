@@ -12,8 +12,9 @@ class AppThemeTest {
         for (sound in SaveSound.entries) assertEquals(sound, SaveSound.from(sound.key))
     }
 
-    @Test fun pickerHasFourDistinctRestorableChoices() {
-        assertEquals(listOf("puppy" to "light", "pocket" to "light", "default" to "light", "default" to "dark"),
+    @Test fun pickerHasFiveDistinctRestorableChoices() {
+        assertEquals(listOf("puppy" to "light", "pocket" to "light", "default" to "light", "default" to "dark",
+            "receipt" to "light"),
             AppTheme.entries.map { it.style to it.mode })
         for (theme in AppTheme.entries) {
             assertEquals(theme, AppTheme.from(theme.style, theme.mode))
@@ -35,5 +36,6 @@ class AppThemeTest {
         assertEquals(AppTheme.DARK, AppTheme.from(null, "dark"))
         assertEquals(AppTheme.PUPPY, AppTheme.from("puppy", "system"))
         assertEquals(AppTheme.POCKET, AppTheme.from("pocket", "dark"))
+        assertEquals(AppTheme.RECEIPT, AppTheme.from("receipt", "dark"))
     }
 }
