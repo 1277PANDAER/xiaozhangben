@@ -383,6 +383,11 @@ private fun DayDetailOverlay(
     val items = remember(txs, day) {
         txs.filter { it.type == 0 && it.deletedAt == null && dayStart(it.at) == day }.sortedByDescending { it.at }
     }
+    if (LocalSkin.current.style == UiStyle.RECEIPT) {
+        val receipt = remember(day, items) { ReceiptBatch("day-$day", items, false, emptyDay = day) }
+        PinnedDayReceipt(receipt, catMap, onAdd, onDismiss)
+        return
+    }
     val total = items.sumOf { it.amount }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false

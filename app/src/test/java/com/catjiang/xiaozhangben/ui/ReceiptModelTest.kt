@@ -29,6 +29,20 @@ class ReceiptModelTest {
         assertFalse(receipts[0].showDate)
     }
 
+    @Test fun selectedEmptyDayStillHasItsOwnStampAndZeroTotal() {
+        val day = time(day = 31)
+        val receipt = ReceiptBatch("day-empty", emptyList(), false, emptyDay = day)
+        assertEquals("2026.12.31", receiptDate(receipt.startDay))
+        assertEquals(receipt.startDay, receipt.endDay)
+        assertEquals(0L, receipt.totalCents)
+        assertEquals(receiptPaperProfile("2026.12.31"), receipt.paperProfile)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun emptyReceiptCannotSilentlyStampToday() {
+        ReceiptBatch("invalid", emptyList(), false)
+    }
+
     @Test fun equalMonthAndDayAcrossYearsAreNotMerged() {
         val receipts = receiptBatches(listOf(tx(1, 31), tx(2, 31, year = 2025)), 0)
         assertEquals(2, receipts.size)

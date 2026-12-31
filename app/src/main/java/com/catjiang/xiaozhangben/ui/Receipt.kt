@@ -40,11 +40,11 @@ internal fun LazyListScope.receiptItems(
 ) {
     receipts.forEachIndexed { page, receipt ->
         item(key = "receipt-${receipt.key}-head", contentType = "receipt-head") {
-            ReceiptPaper(top = true) { ReceiptHeader(receipt, sortMode, page) }
+            ReceiptPaper(profile = receipt.paperProfile, top = true) { ReceiptHeader(receipt, sortMode, page) }
         }
         receipt.rows.forEach { tx ->
             item(key = "receipt-tx-${tx.id}", contentType = "receipt-row") {
-                ReceiptPaper {
+                ReceiptPaper(profile = receipt.paperProfile) {
                     SwipeRow(rowKey = tx.id, onEdit = { onEdit(tx) }, onDelete = { onDelete(tx) },
                         onClick = { onClick(tx) }) {
                         ReceiptRow(tx, categories[tx.catId], receipt.showDate,
@@ -54,83 +54,18 @@ internal fun LazyListScope.receiptItems(
             }
         }
         item(key = "receipt-${receipt.key}-foot", contentType = "receipt-foot") {
-            ReceiptPaper(bottom = true) { ReceiptFooter(receipt) }
+            ReceiptPaper(profile = receipt.paperProfile, bottom = true) { ReceiptFooter(receipt) }
             Spacer(Modifier.height(20.dp))
         }
     }
 }
 
-/** 低振幅撕边，正文始终位于安全内边距；纸色从皮肤角色取，不影响其他主题。 */
-private class ReceiptShape(private val top: Boolean, private val bottom: Boolean) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val tooth = with(density) { 8.dp.toPx() }
-        val depth = with(density) { 4.dp.toPx() }
-        val count = (size.width / tooth).toInt().coerceAtLeast(1)
-        val step = size.width / count
-        val path = Path().apply {
-            moveTo(0f, if (top) depth else 0f)
-            if (top) repeat(count) { i ->
-                lineTo((i + .5f) * step, 0f)
-                lineTo((i + 1) * step, depth)
-            } else lineTo(size.width, 0f)
-            lineTo(size.width, size.height - if (bottom) depth else 0f)
-            if (bottom) repeat(count) { i ->
-                lineTo(size.width - (i + .5f) * step, size.height)
-                lineTo(size.width - (i + 1) * step, size.height - depth)
-            } else lineTo(0f, size.height)
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}
-
 @Composable
-private fun ReceiptPaper(
-    modifier: Modifier = Modifier, top: Boolean = false, bottom: Boolean = false,
-    content: @Composable BoxScope.() -> Unit
+internal fun ReceiptHeader(
+    receipt: ReceiptBatch, sortMode: Int, page: Int, topMinimum: Int = 23, reservePaperTop: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = remember(top, bottom) { ReceiptShape(top, bottom) }
-    Box(modifier.fillMaxWidth().drawWithCache {
-        val edge = 7.dp.toPx()
-        val shadow = colors.onSurface.copy(alpha = .075f)
-        val left = Brush.horizontalGradient(listOf(Color.Transparent, shadow), 0f, edge)
-        val right = Brush.horizontalGradient(listOf(shadow, Color.Transparent), size.width - edge, size.width)
-        onDrawBehind {
-            drawRect(left, size = Size(edge, size.height))
-            drawRect(right, topLeft = Offset(size.width - edge, 0f), size = Size(edge, size.height))
-        }
-    }.padding(horizontal = 4.dp).clip(shape).paperTexture()) {
-        content()
-        if (bottom) PaperCurl(Modifier.align(Alignment.BottomEnd).width(62.dp).height(18.dp))
-    }
-}
-
-/** 固定种子的轻微纸纤维，不使用位图，不随重组随机闪烁。 */
-@Composable
-private fun Modifier.paperTexture(): Modifier {
-    val colors = MaterialTheme.colorScheme
-    return drawWithCache {
-        val paper = Brush.horizontalGradient(listOf(
-            lerp(colors.surface, colors.surfaceVariant, .28f), colors.surface,
-            lerp(colors.surface, colors.surfaceVariant, .12f), lerp(colors.surface, colors.surfaceVariant, .38f)))
-        val speck = colors.onSurface.copy(alpha = .045f)
-        val count = (size.width * size.height / (360.dp.toPx() * 1.dp.toPx())).toInt().coerceIn(18, 480)
-        onDrawBehind {
-            drawRect(paper)
-            repeat(count) { i ->
-                val x = ((i * 73 + 19) % 997) / 997f * size.width
-                val y = ((i * 137 + 41) % 991) / 991f * size.height
-                drawCircle(speck, .38.dp.toPx(), Offset(x, y))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReceiptHeader(receipt: ReceiptBatch, sortMode: Int, page: Int) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 23.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = (if (reservePaperTop) receipt.paperProfile.safeInsetDp(top = true, minimum = topMinimum) else 0).dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 270.dp || LocalDensity.current.fontScale > 1.15f
             val heading: @Composable () -> Unit = {
@@ -197,7 +132,7 @@ private fun DateStamp(start: Long, end: Long, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ReceiptRow(tx: Tx, category: Category?, showDate: Boolean, flash: Boolean, flashKey: Int) {
+internal fun ReceiptRow(tx: Tx, category: Category?, showDate: Boolean, flash: Boolean, flashKey: Int) {
     val colors = MaterialTheme.colorScheme
     val pulse = remember { Animatable(0f) }
     LaunchedEffect(flash, flashKey) {
@@ -246,28 +181,9 @@ private fun ReceiptFooter(receipt: ReceiptBatch) {
     val progress = remember(receipt.key, receipt.totalCents) { Animatable(0f) }
     LaunchedEffect(progress) { progress.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
     val total = receiptProgressCents(receipt.totalCents, (progress.value * 1000).toInt())
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 26.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = receipt.paperProfile.safeInsetDp(top = false, minimum = 26).dp)) {
         ReceiptRule()
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp)) {
-            val amount = receiptMoney(total)
-            val stacked = maxWidth < 240.dp || LocalDensity.current.fontScale > 1.15f || amount.length > 15
-            val label: @Composable () -> Unit = {
-                Column {
-                    Text("合计支出", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("共 ${receipt.rows.size} 笔记录", color = colors.onSurfaceVariant, fontSize = 10.sp,
-                        modifier = Modifier.padding(top = 3.dp))
-                }
-            }
-            if (stacked) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    label()
-                    ReceiptAmount(amount, Modifier.align(Alignment.End), small = amount.length > 18)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) { label(); ReceiptAmount(amount) }
-            }
-        }
+        ReceiptTotals(total, receipt.rows.size)
         ReceiptRule()
         Text("好好生活，慢慢记录", color = colors.onSurfaceVariant, fontFamily = LocalSkin.current.titleFamily,
             fontSize = 10.sp, textAlign = TextAlign.Center,
@@ -277,7 +193,32 @@ private fun ReceiptFooter(receipt: ReceiptBatch) {
 }
 
 @Composable
-private fun ReceiptRule() {
+internal fun ReceiptTotals(total: Long, count: Int, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp)) {
+        val amount = receiptMoney(total)
+        val stacked = maxWidth < 240.dp || LocalDensity.current.fontScale > 1.15f || amount.length > 15
+        val label: @Composable () -> Unit = {
+            Column {
+                Text("合计支出", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("共 ${count} 笔记录", color = colors.onSurfaceVariant, fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        if (stacked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                label()
+                ReceiptAmount(amount, Modifier.align(Alignment.End), small = amount.length > 18)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) { label(); ReceiptAmount(amount) }
+        }
+    }
+}
+
+@Composable
+internal fun ReceiptRule() {
     val color = MaterialTheme.colorScheme.outline
     Canvas(Modifier.fillMaxWidth().height(1.dp)) {
         drawLine(color, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx(),
@@ -301,26 +242,12 @@ private fun ReceiptBarcode(modifier: Modifier) {
     }
 }
 
-@Composable
-private fun PaperCurl(modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Canvas(modifier.clearAndSetSemantics { }) {
-        val fold = Path().apply {
-            moveTo(0f, size.height)
-            cubicTo(size.width * .45f, size.height, size.width * .7f, size.height * .9f, size.width, 0f)
-            lineTo(size.width, size.height)
-            close()
-        }
-        drawPath(fold, Brush.verticalGradient(listOf(colors.surface, colors.surfaceVariant)))
-    }
-}
-
 /** 主题选择器里的小票缩略图同样使用纸张、撕边、墨色和印泥角色。 */
 @Composable
 internal fun ReceiptThumbnail() {
     val colors = MaterialTheme.colorScheme
     ReceiptPaper(Modifier.widthIn(max = 112.dp).rotate(3f), top = true, bottom = true) {
-        Column(Modifier.fillMaxWidth().height(76.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().height(76.dp).padding(start = 12.dp, end = 12.dp, top = 22.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Box(Modifier.width(29.dp).height(5.dp).background(colors.onSurface.copy(alpha = .7f)))
                 Box(Modifier.width(22.dp).height(12.dp).rotate(-12f).border(1.dp, colors.primary).padding(3.dp)

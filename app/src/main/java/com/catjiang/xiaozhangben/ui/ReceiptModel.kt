@@ -8,10 +8,15 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** 只接收首页已筛选、已排序的结果，不重新查询或改变账单顺序。 */
-internal data class ReceiptBatch(val key: String, val rows: List<Tx>, val showDate: Boolean) {
-    val startDay: Long = dayStart(rows.minOf { it.at })
-    val endDay: Long = dayStart(rows.maxOf { it.at })
+internal data class ReceiptBatch(
+    val key: String, val rows: List<Tx>, val showDate: Boolean, val emptyDay: Long? = null
+) {
+    val startDay: Long = dayStart(rows.minOfOrNull { it.at } ?: requireNotNull(emptyDay))
+    val endDay: Long = dayStart(rows.maxOfOrNull { it.at } ?: requireNotNull(emptyDay))
     val totalCents: Long = rows.sumOf { it.amount }
+    // 日票只用日期作种子；新增、编辑、筛选和重组不会重新抽取纸角。
+    val paperProfile: ReceiptPaperProfile = receiptPaperProfile(
+        receiptDate(startDay) + if (showDate) "|${receiptDate(endDay)}|$key" else "")
 }
 
 internal fun receiptBatches(sorted: List<Tx>, sortMode: Int): List<ReceiptBatch> =
