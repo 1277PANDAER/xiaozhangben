@@ -38,9 +38,9 @@ internal fun LazyListScope.receiptItems(
     receipts: List<ReceiptBatch>, categories: Map<String, Category>, sortMode: Int,
     pulseKey: Int, pulseId: Long, onEdit: (Tx) -> Unit, onDelete: (Tx) -> Unit, onClick: (Tx) -> Unit
 ) {
-    receipts.forEachIndexed { page, receipt ->
+    receipts.forEach { receipt ->
         item(key = "receipt-${receipt.key}-head", contentType = "receipt-head") {
-            ReceiptPaper(profile = receipt.paperProfile, top = true) { ReceiptHeader(receipt, sortMode, page) }
+            ReceiptPaper(profile = receipt.paperProfile, top = true) { ReceiptHeader(receipt, sortMode) }
         }
         receipt.rows.forEach { tx ->
             item(key = "receipt-tx-${tx.id}", contentType = "receipt-row") {
@@ -62,7 +62,7 @@ internal fun LazyListScope.receiptItems(
 
 @Composable
 internal fun ReceiptHeader(
-    receipt: ReceiptBatch, sortMode: Int, page: Int, topMinimum: Int = 23, reservePaperTop: Boolean = true
+    receipt: ReceiptBatch, sortMode: Int, topMinimum: Int = 23, reservePaperTop: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = (if (reservePaperTop) receipt.paperProfile.safeInsetDp(top = true, minimum = topMinimum) else 0).dp)) {
@@ -72,7 +72,7 @@ internal fun ReceiptHeader(
                 Column {
                     Text("小 账 本", color = colors.onSurface, fontFamily = LocalSkin.current.titleFamily,
                         fontWeight = FontWeight.Bold, fontSize = 23.sp, letterSpacing = 2.sp)
-                    Text("DAILY RECEIPT", color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace,
+                    Text(if (receipt.showDate) "EXPENSE RECEIPT" else "DAILY RECEIPT", color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace,
                         fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 3.dp))
                 }
             }
@@ -91,8 +91,8 @@ internal fun ReceiptHeader(
             }
         }
         Spacer(Modifier.height(19.dp))
-        Text(if (receipt.showDate) (if (sortMode == 1) "金额从高到低" else "金额从低到高") + " · 第 ${page + 1} 张"
-            else dayLabel(receipt.startDay), color = colors.onSurfaceVariant, fontSize = 12.sp)
+        Text(if (receipt.showDate) listOf(receipt.scopeLabel, if (sortMode == 1) "金额从高到低" else "金额从低到高")
+            .filter { it.isNotBlank() }.joinToString(" · ") else dayLabel(receipt.startDay), color = colors.onSurfaceVariant, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
         ReceiptRule()
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {

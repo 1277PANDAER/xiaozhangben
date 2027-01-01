@@ -9,7 +9,8 @@ import kotlin.math.abs
 
 /** 只接收首页已筛选、已排序的结果，不重新查询或改变账单顺序。 */
 internal data class ReceiptBatch(
-    val key: String, val rows: List<Tx>, val showDate: Boolean, val emptyDay: Long? = null
+    val key: String, val rows: List<Tx>, val showDate: Boolean, val emptyDay: Long? = null,
+    val scopeLabel: String = ""
 ) {
     val startDay: Long = dayStart(rows.minOfOrNull { it.at } ?: requireNotNull(emptyDay))
     val endDay: Long = dayStart(rows.maxOfOrNull { it.at } ?: requireNotNull(emptyDay))
@@ -19,12 +20,12 @@ internal data class ReceiptBatch(
         receiptDate(startDay) + if (showDate) "|${receiptDate(endDay)}|$key" else "")
 }
 
-internal fun receiptBatches(sorted: List<Tx>, sortMode: Int): List<ReceiptBatch> =
+internal fun receiptBatches(sorted: List<Tx>, sortMode: Int, scopeLabel: String = ""): List<ReceiptBatch> =
     if (sortMode == 0) {
         sorted.groupBy { dayStart(it.at) }.map { (day, rows) -> ReceiptBatch("day-$day", rows, false) }
     } else {
-        // 金额排序不可重新按日聚合；每 20 笔一张，日期章覆盖该张实际的起止日期。
-        sorted.chunked(20).mapIndexed { index, rows -> ReceiptBatch("sorted-$index", rows, true) }
+        // 当前筛选结果就是一张完整账单；逐行惰性布局，不按笔数、金额或分类拆票。
+        if (sorted.isEmpty()) emptyList() else listOf(ReceiptBatch("sorted", sorted, true, scopeLabel = scopeLabel))
     }
 
 internal fun receiptDate(at: Long): String = DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.ROOT)

@@ -126,7 +126,7 @@ internal fun PinnedDayReceipt(
                                 Spacer(Modifier.height(receipt.paperProfile.safeInsetDp(top = true, minimum = 58).dp))
                                 LazyColumn(Modifier.weight(1f, fill = false)) {
                                     item(key = "day-receipt-header", contentType = "day-receipt-header") {
-                                        ReceiptHeader(receipt, sortMode = 0, page = 0, reservePaperTop = false)
+                                        ReceiptHeader(receipt, sortMode = 0, reservePaperTop = false)
                                     }
                                     if (receipt.rows.isEmpty()) item {
                                         Text("这一天没有支出记录", color = colors.onSurfaceVariant, fontSize = 13.sp,

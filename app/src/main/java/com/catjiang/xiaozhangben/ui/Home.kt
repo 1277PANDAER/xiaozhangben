@@ -247,11 +247,8 @@ fun StatisticsScreen(
         txs.asSequence().filter { it.type == 0 && it.deletedAt == null }.groupingBy { dayStart(it.at) }
             .fold(0L) { sum, t -> sum + t.amount }
     }
-    val heatMonthStart = remember(todayStart, heatPage) {
-        val base = java.util.Calendar.getInstance().apply { timeInMillis = todayStart; set(java.util.Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-        val c = java.util.Calendar.getInstance().apply { timeInMillis = base }
-        c.add(java.util.Calendar.MONTH, heatPage - 36)
-        dayStart(c.timeInMillis)
+    val heatMonth = remember(allDayTotals, todayStart, heatPage) {
+        expenseHeatMonth(allDayTotals, todayStart, heatPage)
     }
     val summary = remember(txs, period.window) { summarizeExpenses(txs, period.window) }
 
@@ -272,14 +269,23 @@ fun StatisticsScreen(
         }
 
         item {
-            val monthCal = java.util.Calendar.getInstance().apply { timeInMillis = heatMonthStart }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("支出热力图", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                Text(monthCal.get(java.util.Calendar.YEAR).toString() + "年" + (monthCal.get(java.util.Calendar.MONTH) + 1) + "月", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(heatMonth.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
             SkinCard {
                 Column(Modifier.padding(12.dp)) {
+                    val totalProgress = remember(heatMonth.label, heatMonth.totalCents) { Animatable(0f) }
+                    LaunchedEffect(totalProgress) { totalProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing)) }
+                    val displayedTotal = receiptProgressCents(heatMonth.totalCents, (totalProgress.value * 1000).toInt())
+                    Text("当月总支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(receiptMoney(displayedTotal), fontSize = if (receiptMoney(heatMonth.totalCents).length > 16) 18.sp else 23.sp,
+                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp).semantics {
+                            contentDescription = "当月总支出：" + receiptMoney(heatMonth.totalCents)
+                        })
+                    Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("左右滑动切换月份", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         Text("点日期查看当日明细", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -509,20 +515,14 @@ private fun BillsMonthHeat(
     onPageChange: (Int) -> Unit,
     onDayClick: (Long, ReceiptPopupAnchor?) -> Unit
 ) {
-    val baseCal = java.util.Calendar.getInstance().apply { timeInMillis = todayStart; set(java.util.Calendar.DAY_OF_MONTH, 1) }
-    val baseMonth = baseCal.timeInMillis
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = page.coerceIn(0, 36), pageCount = { 37 })
     LaunchedEffect(pagerState.currentPage) { onPageChange(pagerState.currentPage) }
     androidx.compose.foundation.pager.HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
-        val c = java.util.Calendar.getInstance().apply { timeInMillis = baseMonth; add(java.util.Calendar.MONTH, page - 36) }
-        val year = c.get(java.util.Calendar.YEAR); val month = c.get(java.util.Calendar.MONTH)
-        val daysInMonth = java.util.Calendar.getInstance().apply { set(year, month, 1) }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-        val firstOffset = (java.util.Calendar.getInstance().apply { set(year, month, 1) }.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
-        val dates = remember(year, month) {
-            val zone = java.time.ZoneId.systemDefault()
-            (1..daysInMonth).map { java.time.LocalDate.of(year, month + 1, it).atStartOfDay(zone).toInstant().toEpochMilli() }
-        }
-        val maxVal = dates.maxOf { dayTotals[it] ?: 0L }.coerceAtLeast(1L)
+        val month = remember(dayTotals, todayStart, page) { expenseHeatMonth(dayTotals, todayStart, page) }
+        val dates = month.days
+        val daysInMonth = dates.size
+        val firstOffset = month.firstOffset
+        val maxVal = dates.filter { it <= todayStart }.maxOfOrNull { dayTotals[it] ?: 0L }?.coerceAtLeast(1L) ?: 1L
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth()) { "一二三四五六日".forEach { w -> Text(w.toString(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) } }
             Spacer(Modifier.height(4.dp))
@@ -768,8 +768,9 @@ private fun HomePage(
     val groups = remember(displayTxs, sortMode, receiptStyle) {
         if (sortMode == 0 && !receiptStyle) displayTxs.groupBy { dayStart(it.at) } else emptyMap()
     }
-    val receipts = remember(displayTxs, sortMode, receiptStyle) {
-        if (receiptStyle) receiptBatches(displayTxs, sortMode) else emptyList()
+    val receiptScope = if (searchOn && !periodOnly) "全部账单" else period.label
+    val receipts = remember(displayTxs, sortMode, receiptStyle, receiptScope) {
+        if (receiptStyle) receiptBatches(displayTxs, sortMode, receiptScope) else emptyList()
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(searchQuery, periodOnly, sortMode) {

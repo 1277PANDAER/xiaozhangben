@@ -63,14 +63,70 @@ class ReceiptModelTest {
         }
     }
 
-    @Test fun largeSortedResultPaginatesWithoutDuplicatesOrPhantomTotals() {
-        val rows = (1L..43L).map { tx(it, (it % 28 + 1).toInt(), it * 10) }
-        val sorted = sortedExpenses(rows, 1)
-        val receipts = receiptBatches(sorted, 1)
-        assertEquals(listOf(20, 20, 3), receipts.map { it.rows.size })
-        assertEquals(sorted.map { it.id }, receipts.flatMap { it.rows }.map { it.id })
-        assertEquals(rows.sumOf { it.amount }, receipts.sumOf { it.totalCents })
-        assertEquals(receipts.size, receipts.map { it.key }.distinct().size)
+    @Test fun largeSortedResultStaysOneReceiptWithoutDuplicatesOrPhantomTotals() {
+        val rows = (1L..143L).map { tx(it, (it % 28 + 1).toInt(), it * 10) }
+        for (mode in 1..2) {
+            val sorted = sortedExpenses(rows, mode)
+            val receipt = receiptBatches(sorted, mode, "2026年12月").single()
+            assertEquals(143, receipt.rows.size)
+            assertEquals(sorted.map { it.id }, receipt.rows.map { it.id })
+            assertEquals(rows.sumOf { it.amount }, receipt.totalCents)
+            assertEquals("2026年12月", receipt.scopeLabel)
+        }
+    }
+
+    @Test fun amountsDatesAndCategoriesNeverSplitSortedReceipt() {
+        val rows = listOf(tx(1, 1, 1), tx(2, 2, 500), tx(3, 3, 500_000), tx(4, 3, 5_000_000_000))
+            .mapIndexed { index, row -> row.copy(catId = "category-$index") }
+        for (mode in 1..2) {
+            val sorted = sortedExpenses(rows, mode)
+            val receipt = receiptBatches(sorted, mode).single()
+            assertEquals(sorted, receipt.rows)
+            assertEquals(5_000_500_501L, receipt.totalCents)
+        }
+    }
+
+    @Test fun monthScopeSortNeverIncludesAnotherMonthOrYear() {
+        val now = time(day = 31)
+        val month = expensePeriod(now, PeriodUnit.MONTH, 0)
+        val current = listOf(tx(1, 1, 1), tx(2, 31, 1_000))
+        val excluded = listOf(tx(3, 30, 900_000, month = 11), tx(4, 1, 800_000, year = 2025))
+        val selected = summarizeExpenses(current + excluded, month.window).expenses
+        for (mode in 1..2) {
+            val receipt = receiptBatches(sortedExpenses(selected, mode), mode, month.label).single()
+            assertEquals(current.map { it.id }.toSet(), receipt.rows.map { it.id }.toSet())
+            assertEquals(1001L, receipt.totalCents)
+            assertEquals("2026年12月", receipt.scopeLabel)
+        }
+    }
+
+    @Test fun yearScopeAndCategoryFilterStillCreateOnlyOneSortedReceipt() {
+        val period = expensePeriod(time(day = 31), PeriodUnit.YEAR, 0)
+        val rows = listOf(tx(1, 1, 1, month = 1), tx(2, 31, 200), tx(3, 1, 30).copy(catId = "other"),
+            tx(4, 1, 999_999, year = 2025))
+        val selected = summarizeExpenses(rows, period.window).expenses.filter { it.catId == "e1" }
+        val receipt = receiptBatches(sortedExpenses(selected, 1), 1, period.label).single()
+        assertEquals(listOf(2L, 1L), receipt.rows.map { it.id })
+        assertEquals(201L, receipt.totalCents)
+        assertEquals("2026年", receipt.scopeLabel)
+        assertEquals("2026.01.01", receiptDate(receipt.startDay))
+        assertEquals("2026.12.31", receiptDate(receipt.endDay))
+    }
+
+    @Test fun singleScopeLabelDoesNotChangeDailyReceiptGrouping() {
+        val rows = listOf(tx(1, 31), tx(2, 30))
+        val receipts = receiptBatches(rows, 0, "2026年12月")
+        assertEquals(2, receipts.size)
+        assertTrue(receipts.none { it.showDate })
+        assertTrue(receipts.all { it.scopeLabel.isBlank() })
+    }
+
+    @Test fun explicitSearchScopeIsPreservedWithoutImplyingOneMonth() {
+        val rows = listOf(tx(1, 1, 50), tx(2, 1, 100, year = 2025))
+        val receipt = receiptBatches(sortedExpenses(rows, 1), 1, "全部账单").single()
+        assertEquals("全部账单", receipt.scopeLabel)
+        assertEquals(150L, receipt.totalCents)
+        assertEquals("2025.12.01", receiptDate(receipt.startDay))
     }
 
     @Test fun filteredResultCannotPullExcludedTransactionsIntoTotal() {
